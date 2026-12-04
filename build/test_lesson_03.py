@@ -6,11 +6,13 @@ The kernels need Sara and are not run here. What runs is the NumPy half: the
 helpers cell, the given cells unfinished and the solutions, on the lesson's
 photo, with PARAMS read by the Krita template's own parser. The kernels'
 arithmetic is redone in NumPy where a test needs it: the 2D Gaussian with its
-edges clamped, the edge rules' index formulas and Sobel's weights.
-Sobel is a finished kernel, the lesson's tasks are the convolution, the first Gaussian
-pass and the Krita copy, and the bilateral filter is a bonus. The goal is one fast kernel
+edges clamped, the two passes of one kernel and Sobel's weights.
+Sobel is a finished kernel, the lesson's tasks are the convolution, the Krita copy and
+the bilateral filter, and the lesson fills a whole class. The goal is one fast kernel
 with the three effects of the brainstorm, not the NumPy filter.
 """
+import contextlib
+import io
 import re
 import sys
 from pathlib import Path
@@ -63,7 +65,6 @@ def test_the_template_reads_params(defaults):
 def test_the_photo_is_the_canvas_size():
     assert Image.open(ROOT / nb.IMG / "coffee.png").size == (W, H)
     assert f"sara.init(width={W}, height={H})" in code_cells()[0]
-    assert f"const ivec2 SIZE = ivec2({W}, {H})" in nb.EDGES
 
 
 def test_the_own_grid_starts_as_sharpen_mirrored():
@@ -97,6 +98,7 @@ def test_every_layer_is_made_before_it_is_read():
         reads = re.findall(r'^%%gmacs "([^"]+)"', first)
         reads += re.findall(r'(?:doc\.layer|sara\.check|sara\.bench)\("([^"]+)"', cell)
         reads += re.findall(r'source="([^"]+)"', cell)
+        made |= set(re.findall(r'\("[^"]+", "([^"]+)", (?:True|False)\)', cell))     # the two passes, which the same cell shows
         for name in reads:
             assert name in made, f"{name} is read before any cell makes it"
         made |= set(re.findall(r'import_image\("imgs/3/([^"]+)\.png"\)', cell))
@@ -118,21 +120,77 @@ def test_the_blur_is_the_2d_kernel(photo, solved):
     assert np.abs(solved["blur"](lin, sigma) - total / weight).max() < 1e-9
 
 
-def test_the_edge_rules_are_numpys_pads():
-    """The solution's index formulas for Mirror and Wrap, done on integers, are np.pad's symmetric and wrap.
+def printed(source):
+    """What a code cell prints, run with NumPy."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        exec(source, {"np": np})
+    return out.getvalue().split()
 
-    Mirror reflects once, which covers every shift the sliders allow, up to a canvas beyond each edge."""
-    size = 7
-    p = np.arange(-size, 2 * size)
-    mirror = np.minimum(np.maximum(p, -1 - p), 2 * size - 1 - p)
-    wrap = p - size * np.floor(p / size).astype(int)
-    row = np.arange(size)
-    far = np.arange(-20, 27)
-    assert np.array_equal(row[far - size * np.floor(far / size).astype(int)], np.pad(row, (20, 20), mode="wrap"))
-    assert np.array_equal(row[mirror], np.pad(row, (size, size), mode="symmetric"))
-    assert np.array_equal(row[wrap], np.pad(row, (size, size), mode="wrap"))
-    assert "min(max(p, -1 - p), 2 * SIZE - 1 - p)" in nb.SOLUTION_FETCH
-    assert "p - SIZE * ivec2(floor(vec2(p) / vec2(SIZE)))" in nb.SOLUTION_FETCH
+
+def test_one_pixel_by_hand_is_the_figures_window():
+    """The NumPy and the plain Python cell of section 1 take the orange window of box_window.png and
+    print its mean, as the figure writes it."""
+    n = 9
+    j, i = np.mgrid[0:n, 0:n]
+    patch = np.where(i + j > n - 1, 0.9, np.where(i + j < n - 1, 0.1, 0.5))
+    window = patch[3:6, 2:5]                     # around (row 4, column 3), the figure's `at`
+    assert "at = (4, 3)" in Path(diagrams.__file__).read_text()
+    space = {"np": np}
+    exec(nb.BOX_NUMPY.split("print")[0], space)
+    assert np.array_equal(space["f"], window)
+    exec(nb.BOX_LOOPS.split("g = 0.0")[0], space)
+    assert np.array_equal(np.array(space["f"]), window)
+    assert printed(nb.BOX_NUMPY) == ["0.28", "0.28"]
+    assert printed(nb.BOX_LOOPS) == ["0.28"]
+    assert f"{window.mean():.2f}" == "0.28"
+
+
+def test_sobel_by_hand_is_the_figures_pixel():
+    space = {"np": np}
+    with contextlib.redirect_stdout(io.StringIO()):
+        exec(nb.SOBEL_BY_HAND, space)
+    assert np.array_equal(space["L"], diagrams.SOBEL_PATCH)
+    assert np.array_equal(space["Gx"], diagrams.SOBEL_GX)
+    assert abs(space["gx"] - 1.8) < 1e-9 and abs(space["gy"] - 1.8) < 1e-9
+    assert "1.8, 1.8" in " ".join(printed(nb.SOBEL_BY_HAND))
+
+
+def test_the_two_passes_are_the_2d_kernel(photo, solved):
+    """The one-pass kernel, along x on the photo and along y on what it wrote, each reading and
+    writing sRGB, is the 2D Gaussian of Gauss 2D, as Blur Y and Gauss 2D are said to look alike."""
+    to_lin, to_srgb = solved["srgb_to_linear"], solved["linear_to_srgb"]
+    sigma = 3.0
+    r = int(np.ceil(3 * sigma))
+    k = np.exp(-np.arange(-r, r + 1) ** 2 / (2 * sigma * sigma))
+    img = photo[:90, :120, :3].astype(np.float64)
+
+    def one_pass(a, axis):
+        n = a.shape[axis]
+        p = np.pad(to_lin(a), [(r, r) if ax == axis else (0, 0) for ax in range(3)], mode="edge")
+        total = sum(k[i] * np.take(p, range(i, i + n), axis=axis) for i in range(2 * r + 1))
+        return to_srgb(total / k.sum())
+
+    two = one_pass(one_pass(img, 1), 0)
+    p = np.pad(to_lin(img), ((r, r), (r, r), (0, 0)), mode="edge")
+    w = np.outer(k, k)
+    flat = sum(w[dy, dx] * p[dy:dy + 90, dx:dx + 120] for dy in range(2 * r + 1) for dx in range(2 * r + 1))
+    assert np.abs(two - to_srgb(flat / w.sum())).max() < 1e-9
+    assert "src[at + i * step]" in nb.PASS and "if along_y:" in nb.PASS
+    assert 'PASS = """' in nb.PASSES and '"halo": 32' in nb.PASSES
+    assert nb.PASSES.count("doc.kernel(") == 1                     # one kernel, run twice
+    assert 'sigma = 3.0' in nb.PASSES and 'sigma: hint_range(0.5, 8) = 3.0' in nb.GAUSS_2D
+
+
+def test_the_edge_rules_are_only_mentioned():
+    """Section 1 names the rules and what Sara does with none, and no kernel shifts the photo any more."""
+    text = markdown_text()
+    part = text.split("### Za okrajem obrázku")[1].split("## 2. Konvoluce")[0]
+    for rule in ("Zero", "Clamp", "Mirror", "Wrap"):
+        assert f"| {rule} |" in part, rule
+    assert "16 pixelů" in part and "`halo=32`" in part and "```" not in part
+    assert text.index("### Za okrajem obrázku") < text.index("## 2. Konvoluce")
+    assert not any('"Shifted"' in c for c in code_cells()) and not hasattr(nb, "EDGES")
 
 
 def test_sobels_weights_are_the_matrices():
@@ -154,20 +212,22 @@ def test_the_kernels_reach_as_far_as_they_read():
     assert int(np.ceil(3 * sigma)) <= int(re.search(r"halo=(\d+)", nb.BILATERAL)[1])
     radius = int(re.search(r"radius: hint_range\(1, (\d+)\)", nb.SPACES)[1])
     assert f"halo={radius}" in nb.SPACES.splitlines()[0]
+    sigma = float(re.search(r"sigma: hint_range\(0.5, (\d+)\)", nb.SHARPEN)[1])
+    assert int(np.ceil(3 * sigma)) <= 16 and "halo=" not in nb.SHARPEN.splitlines()[0]
+    sigma = float(re.search(r"sigma: hint_range\(0.5, (\d+)\)", nb.GAUSS_2D)[1])
+    assert int(np.ceil(3 * sigma)) <= 32 and "halo=32" in nb.GAUSS_2D.splitlines()[0]
 
 
 def test_the_enums_are_matched_by_name():
     presets = [name.split()[0].upper() for name in nb.PRESETS]
     for kernel, names in ((nb.CONV, presets), (nb.GOAL, ["BLUR", "EDGES", "DENOISE"]),
-                          (nb.EDGES, ["ZERO", "CLAMP", "MIRROR", "WRAP"])):
+                          (nb.SHARPEN, ["BLURRED", "DETAIL", "SHARPENED"])):
         for i, name in enumerate(names):
             assert f"const int {name} = {i}" in kernel
             assert f"case {name}:" in kernel, name          # every choice has its own case
         assert "match " in kernel and " == 1" not in kernel
     for name in ("BLUR", "SHARPEN", "SRGB", "LINEAR", "OKLAB"):
         assert f"case {name}:" in nb.SPACES, name
-    for name in ("ZERO", "CLAMP", "MIRROR", "WRAP"):
-        assert f"case {name}:" in nb.EDGES, name
 
 
 def test_the_shared_row_fits_the_largest_sigma():
@@ -224,13 +284,12 @@ def markdown_text():
 
 
 def test_the_krita_port_is_given_and_one_task_copies_it():
-    """The NumPy cells run as they are, with no TODO, and the only task of section 5 is the copy."""
+    """The NumPy cells run as they are, with no TODO, and the only task of section 6 is the copy, in class."""
     cells = code_cells()
     assert not [c for c in cells if "TODO" in c and "def apply" in c]
     text = markdown_text()
-    assert text.count("### 🎯 Úkol") == 2
-    assert text.count("### 🎯 Bonus: bilaterální filtr") == 1
-    assert "## 5. Doma: do Krity" in text and "Úkol 2: filtr v Kritě" in text
+    assert text.count("### 🎯 Úkol") == 3 and "Bonus:" not in text and "Doma" not in text
+    assert "## 6. Do Krity" in text and "Úkol 2: filtr v Kritě" in text
     assert "TITLE = \"Blur and sharpen\"" in text
     assert "def apply" in nb.SOLUTION_APPLY and "def blur" in nb.SOLUTION_BLUR_NP
     assert any("sara.live(apply, PARAMS" in c for c in cells)
@@ -253,15 +312,20 @@ def test_every_task_is_preceded_by_its_formula():
 def test_the_tasks_come_in_order_and_sobel_is_not_one():
     text = markdown_text()
     heads = re.findall(r"^### 🎯 (.*?):", text, flags=re.M)
-    assert heads == ["Úkol 1", "Úkol 2", "Bonus"]
+    assert heads == ["Úkol 1", "Úkol 2", "Úkol 3"]
     sections = re.findall(r"^## (.*)$", text, flags=re.M)
-    assert sections[:7] == ["Cíl lekce", "Jak byste to udělali?", "1. Rozmazání", "2. Konvoluce",
-                            "3. Gauss ve dvou průchodech", "4. Hrany", "5. Doma: do Krity"]
-    assert sections[7].startswith("6. ") and "(nepovinné)" in sections[7] and "7. " in sections[8]
-    assert "Úkol 3" not in text and "Úkol 4" not in text and not hasattr(nb, "SOLUTION_SOBEL")
-    assert "TODO" not in nb.BLUR_X and not hasattr(nb, "SOLUTION_BLUR_X")   # the first pass is given
-    assert any(c.startswith("two_d = sara.bench") for c in code_cells())    # and the class times both
+    assert sections == ["Cíl lekce", "Jak byste to udělali?", "1. Rozmazání", "2. Konvoluce",
+                        "3. Gauss ve dvou průchodech", "4. Hrany", "5. Zaostření", "6. Do Krity",
+                        "7. Rozmazání, které nechá hrany", "Nepovinné: sdílená paměť a druhá derivace", "Shrnutí"]
+    assert "Úkol 4" not in text and not hasattr(nb, "SOLUTION_SOBEL") and not hasattr(nb, "BLUR_X")
+    cells = code_cells()
+    passes = cells.index(nb.PASSES)
+    assert cells[passes + 1] == nb.BENCH                                  # run once, then timed
+    separability = text.split("### Oddělitelnost")[1].split("## 4. Hrany")[0]
+    assert "🎯" not in separability
     assert "lekce 4" in text.split("## Shrnutí")[1]
+    for short in ("krátká", "hned za ní", "do hodiny se nevejde", "nepovinná sekce"):
+        assert short not in text, short
 
 
 def test_the_lesson_opens_with_a_brainstorm_after_the_goal():

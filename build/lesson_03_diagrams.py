@@ -30,7 +30,7 @@ GREY = "#6B6B6B"
 LIGHT = "#DDE6F0"
 
 space = {"np": np}
-for source in (nb.HELPERS_NP, nb.SOLUTION_BLUR_NP):
+for source in (nb.HELPERS_NP, nb.SOLUTION_BLUR_NP, nb.SOLUTION_APPLY):
     exec(source, space)
 srgb_to_linear, linear_to_srgb = space["srgb_to_linear"], space["linear_to_srgb"]
 gaussian_1d, blur = space["gaussian_1d"], space["blur"]
@@ -202,26 +202,46 @@ def separable():
     bare(square)
     square.text(len(k) / 2 - 0.5, len(k) + 1.2, "sloupec × řádek = jádro 2D", ha="center", va="top", fontsize=11)
     plot = fig.add_subplot(grid[:, 3])
-    r = np.arange(1, 25)
+    r = np.arange(1, 71)
     plot.plot(r, (2 * r + 1) ** 2, color=GREY, lw=2.2, label="jeden průchod, $(2r + 1)^2$")
     plot.plot(r, 2 * (2 * r + 1), color=ORANGE, lw=2.2, label="dva průchody, $2(2r + 1)$")
-    plot.axvline(9, color="#bbbbbb", lw=1, ls="--")
-    plot.text(9.4, 1800, "$\\sigma = 3$", color=GREY, fontsize=10)
-    plot.axvline(24, color="#bbbbbb", lw=1, ls="--")
-    plot.text(23.6, 1800, "$\\sigma = 8$", color=GREY, fontsize=10, ha="right")
+    top = (2 * r[-1] + 1) ** 2
+    for name, rows in RESOLUTIONS:
+        reach = int(np.ceil(3 * BLUR_PER_ROW * rows))
+        one, two = (2 * reach + 1) ** 2, 2 * (2 * reach + 1)
+        plot.axvline(reach, color="#bbbbbb", lw=1, ls="--", zorder=0)
+        plot.text(reach, top * 1.04, f"{name}\n$r = {reach}$", ha="center", va="bottom", fontsize=10.5,
+                  fontweight="bold")
+        plot.plot([reach], [one], "o", color=GREY, ms=6)
+        plot.plot([reach], [two], "o", color=ORANGE, ms=6)
+        plot.annotate(f"{one}", (reach, one), xytext=(-7, 2), textcoords="offset points", ha="right",
+                      va="bottom", fontsize=10, color=GREY)
+        plot.annotate(f"{two}", (reach, two), xytext=(7, 5), textcoords="offset points", ha="left",
+                      va="bottom", fontsize=10, color=ORANGE)
+    plot.set_ylim(0, top * 1.02)
+    plot.set_xlim(0, r[-1])
     plot.set_xlabel("poloměr $r$ (pixely)", fontsize=11)
     plot.set_ylabel("sousedů na pixel", fontsize=11)
-    plot.legend(frameon=False, fontsize=10, loc="upper left")
+    plot.legend(frameon=False, fontsize=10, loc="upper left", bbox_to_anchor=(0.0, 0.93))
+    plot.text(0.0, -0.2, f"stejné rozmazání na každém obrázku, $\\sigma$ = {100 * BLUR_PER_ROW:g} % výšky obrázku",
+              transform=plot.transAxes, fontsize=10, color=GREY)
     for s in ("top", "right"):
         plot.spines[s].set_visible(False)
     save(fig, "separable.png")
+
+
+RESOLUTIONS = [("FullHD", 1080), ("4K", 2160), ("8K", 4320)]   # name and rows
+BLUR_PER_ROW = 0.005          # separable.png's blur, sigma as a part of the picture's height
+
+
+SHIFT = (160, 96)             # edge_modes.png's shift of the photo, dx and dy
 
 
 def edge_modes():
     """The photo shifted right and down, with each rule filling what came from beyond the edge."""
     img = load("coffee.png")[::4, ::4, :3]
     h, w = img.shape[:2]
-    dx, dy = nb.SHIFT[0] // 4, nb.SHIFT[1] // 4
+    dx, dy = SHIFT[0] // 4, SHIFT[1] // 4
     modes = [("Zero", "constant"), ("Clamp", "edge"), ("Mirror", "symmetric"), ("Wrap", "wrap")]
     fig, axes = plt.subplots(1, 4, figsize=(14, 2.75), gridspec_kw={"wspace": 0.06})
     for ax, (name, mode) in zip(axes, modes):
@@ -297,15 +317,55 @@ def shade(g):
     return np.clip(linear_to_srgb(np.maximum(oklab_to_linear(lab), 0)), 0, 1)
 
 
-def sobel():
-    """The two kernels, gradients on a patch of the photo, and the colour each direction gets."""
-    gx = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], float)
-    fig, axes = plt.subplots(1, 4, figsize=(14, 3.6), gridspec_kw={"width_ratios": [3, 3, 5, 4], "wspace": 0.25})
-    for ax, w, name in ((axes[0], gx, "$G_x$"), (axes[1], gx.T, "$G_y$")):
+SOBEL_GX = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], float)
+SOBEL_PATCH = np.array([[0.2, 0.2, 0.2], [0.2, 0.2, 0.8], [0.2, 0.8, 0.8]])   # sobel_window.png's pixel
+
+
+def sobel_window():
+    """One pixel of Sobel by hand: its 3 x 3 lightness times Gx and Gy element by element, the sums
+    and the gradient they make."""
+    L = SOBEL_PATCH
+    fig = plt.figure(figsize=(13.5, 6.4))
+    grid = fig.add_gridspec(2, 4, width_ratios=[3, 3, 3, 4.2], wspace=0.42, hspace=0.42)
+    sums = []
+    for row, (w, name, part) in enumerate(((SOBEL_GX, "$G_x$", "g_x"), (SOBEL_GX.T, "$G_y$", "g_y"))):
+        products = w * L
+        sums.append(products.sum())
+        ax = fig.add_subplot(grid[row, 0])
+        ax.imshow(L, cmap="gray", vmin=0, vmax=1)
+        numbers(ax, L, lambda v: f"{v:.1f}")
+        ax.set_title("světlost $L$ okolí", fontsize=12)
+        bare(ax)
+        ax.text(1.2, 0.5, "×", fontsize=24, ha="center", va="center", transform=ax.transAxes)
+        ax = fig.add_subplot(grid[row, 1])
         ax.imshow(w, cmap="RdBu_r", vmin=-3, vmax=3)
         numbers(ax, w, lambda v: f"{v:g}", [["black"] * 3] * 3)
-        ax.set_title(name, fontsize=13)
+        ax.set_title(f"jádro {name}", fontsize=12)
         bare(ax)
+        ax.text(1.2, 0.5, "=", fontsize=24, ha="center", va="center", transform=ax.transAxes)
+        ax = fig.add_subplot(grid[row, 2])
+        ax.imshow(products, cmap="RdBu_r", vmin=-2, vmax=2)
+        numbers(ax, products, lambda v: f"{v + 0.0:.1f}", [["black"] * 3] * 3)
+        ax.set_title(f"součiny, součet ${part} = {sums[-1]:.1f}$", fontsize=12)
+        bare(ax)
+    gx, gy = sums
+    ax = fig.add_subplot(grid[:, 3])
+    ax.imshow(L, cmap="gray", vmin=0, vmax=1)
+    numbers(ax, L, lambda v: f"{v:.1f}")
+    unit = np.array([gx, gy]) / np.hypot(gx, gy)
+    ax.add_patch(FancyArrowPatch((1 + 0.2 * unit[0], 1 + 0.2 * unit[1]), (1 + 0.92 * unit[0], 1 + 0.92 * unit[1]),
+                                 arrowstyle="-|>", mutation_scale=22, color=ORANGE, lw=3))
+    ax.set_title(f"gradient $({gx:.1f},\\ {gy:.1f})$, délka {np.hypot(gx, gy):.2f}", fontsize=12)
+    ax.text(1, 2.85, "míří ke světlé straně, kolmo na hranu", ha="center", va="top", fontsize=10.5, color=GREY)
+    bare(ax)
+    save(fig, "sobel_window.png")
+
+
+def sobel():
+    """Gradients on a patch of the photo, and the colour each direction gets."""
+    gx = SOBEL_GX
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), gridspec_kw={"width_ratios": [5, 4], "wspace": 0.25})
+    axes = [None, None, *axes]
     L = lightness(load("coffee.png"))[380:460, 470:570]
     p = np.pad(L, 1, mode="edge")
     h, w = L.shape
@@ -561,7 +621,7 @@ def box_window():
         bare(ax)
     axes[1].text(-0.45, 0.5, "×", fontsize=26, ha="center", va="center", transform=axes[1].transAxes)
     axes[1].text(1.45, 0.5, "=", fontsize=26, ha="center", va="center", transform=axes[1].transAxes)
-    fig.text(0.5, 0.02, "okno se posune na každý pixel, přes šikmou hranu vyjdou čtyři mezistupně, přes rovnou by vyšly dva",
+    fig.text(0.5, 0.02, "okno se posune na každý pixel, přes šikmou hranu vyjde pět mezistupňů, přes rovnou by vyšly tři",
              ha="center", fontsize=11, color=GREY)
     save(fig, "box_window.png")
 
@@ -714,6 +774,126 @@ def spaces_split():
     save(fig, "spaces_split.png")
 
 
+# --- Section 5's sharpening and section 7's bilateral filter in one dimension ----------
+def blur_1d(values, sigma):
+    """A row blurred by the notebook's Gaussian weights, edges clamped."""
+    k = gaussian_1d(sigma)
+    r = len(k) // 2
+    return np.convolve(np.pad(values, r, mode="edge"), k, mode="valid")
+
+
+def sharpen_profile():
+    """A soft edge across 40 pixels, the original, its blur, the detail and the sharpened, each as a
+    strip of grey above its graph."""
+    x = np.arange(40)
+    f = 0.3 + 0.4 / (1 + np.exp(-(x - 19.5) / 1.2))
+    soft = blur_1d(f, 2.5)
+    detail = f - soft
+    amount = 1.5
+    sharp = f + amount * detail
+    panels = [(f, "původní $f$", GREY), (soft, "rozmazaná, $\\mathrm{blur}(f)$", BLUE),
+              (detail, "detail, $f - \\mathrm{blur}(f)$", ORANGE), (sharp, f"zaostřená, $a = {amount:g}$", GREY)]
+    fig, axes = plt.subplots(2, 4, figsize=(15, 4.6), gridspec_kw={"height_ratios": [1, 2.6], "wspace": 0.25,
+                                                                    "hspace": 0.08})
+    for col, (values, title, colour) in enumerate(panels):
+        strip = 0.5 + 2 * values if col == 2 else values
+        axes[0, col].imshow(np.tile(strip, (6, 1)), cmap="gray", vmin=0, vmax=1, aspect="auto",
+                            interpolation="nearest", extent=(-0.5, 39.5, 0, 1))
+        axes[0, col].set_title(title, fontsize=12)
+        bare(axes[0, col])
+        ax = axes[1, col]
+        ax.axvline(19.5, color="#cccccc", lw=1, ls="--", zorder=0)
+        ax.plot(x, values, color=colour, lw=1.4)
+        ax.plot(x, values, "o", color=colour, ms=3.5)
+        ax.set_xlim(-0.5, 39.5)
+        ax.set_ylim((-0.17, 0.17) if col == 2 else (0.15, 0.85))
+        ax.set_xticks([])
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+    axes[1, 2].axhline(0, color="#cccccc", lw=1, zorder=0)
+    axes[1, 2].text(1, 0.012, "plocha: nula", fontsize=10, color=GREY)
+    axes[1, 3].plot(x, f, ":", color=GREY, lw=1, zorder=0)
+    top, low = int(np.argmax(sharp)), int(np.argmin(sharp))
+    axes[1, 3].annotate("světlý lem", (top, sharp[top]), (top + 2.5, sharp[top] + 0.03), fontsize=10, color=GREY)
+    axes[1, 3].annotate("tmavý lem", (low, sharp[low]), (low - 13, sharp[low] - 0.07), fontsize=10, color=GREY)
+    save(fig, "sharpen_profile.png")
+
+
+def sharpen_photo():
+    """The cup and spoon, their blurred copy, the detail around grey and the sharpened, by the
+    notebook's own apply, at a weak and a strong amount."""
+    img = crop()
+    sigma = nb.SHARPEN_SIGMA
+    lab = to_oklab(srgb_to_linear(img.astype(np.float64)))
+    soft = blur(lab[..., :1], sigma)
+    detail = (lab[..., :1] - soft)[..., 0]
+    blurred = linear_to_srgb(np.clip(oklab_to_linear(np.dstack([soft[..., 0], lab[..., 1:]])), 0, 1))
+    rgba = np.dstack([img, np.ones(img.shape[:2], np.float32)])
+    sharp = {a: space["apply"](rgba, "Sharpen", sigma, a)[..., :3] for a in (1.0, 4.0)}
+    idea("sharpen_photo.png", [("původní", img), (f"rozmazaná, $\\sigma = {sigma:g}$", blurred),
+                               ("detail kolem šedé", 0.5 + 2 * detail), ("zaostřená, $a = 1$", sharp[1.0]),
+                               ("zaostřená, $a = 4$", sharp[4.0])])
+
+
+def bilateral_1d():
+    """A noisy step, one pixel just before it with its weights by distance, by value and both, and the
+    whole row after a Gaussian and after the bilateral filter."""
+    rng = np.random.default_rng(7)
+    n, step_at = 60, 30
+    x = np.arange(n)
+    clean = np.where(x < step_at, 0.3, 0.7)
+    f = clean + rng.normal(0, 0.03, n)
+    sigma, sigma_c = 3.0, 0.1
+    r = int(np.ceil(3 * sigma))
+    c = step_at - 3                                   # the pixel three before the step
+    window = np.arange(c - r, c + r + 1)
+    spatial = np.exp(-(window - c) ** 2 / (2 * sigma ** 2))
+    similar = np.exp(-(f[window] - f[c]) ** 2 / (2 * sigma_c ** 2))
+    offsets = np.arange(-r, r + 1)
+    p = np.pad(f, r, mode="edge")
+    near = np.stack([p[r + o:r + o + n] for o in offsets])
+    by_distance = np.exp(-offsets ** 2 / (2 * sigma ** 2))[:, None]
+    gauss = (by_distance * near).sum(0) / by_distance.sum()
+    both = by_distance * np.exp(-(near - f) ** 2 / (2 * sigma_c ** 2))
+    bilateral_row = (both * near).sum(0) / both.sum(0)
+    fig = plt.figure(figsize=(15, 6.6))
+    grid = fig.add_gridspec(4, 2, width_ratios=[1, 1], height_ratios=[1.7, 1, 1, 1], wspace=0.14, hspace=0.6)
+    ax = fig.add_subplot(grid[0, 0])
+    ax.axvspan(c - r - 0.5, c + r + 0.5, color=LIGHT, zorder=0)
+    ax.axhspan(f[c] - 2 * sigma_c, f[c] + 2 * sigma_c, color=ORANGE, alpha=0.13, zorder=0)
+    ax.plot(x, f, "o", color=GREY, ms=3.5)
+    ax.plot([c], [f[c]], "o", color=ORANGE, ms=9)
+    ax.text(n - 1, f[c] + 2 * sigma_c - 0.02, "podobné hodnoty", ha="right", va="top", fontsize=9.5, color=ORANGE)
+    ax.set_ylim(0.1, 0.9)
+    ax.set_title("zašuměný skok, pixel před ním (oranžový) a jeho okolí", fontsize=11)
+    rows = [(spatial, "váha podle vzdálenosti", BLUE), (similar, "váha podle hodnoty", ORANGE),
+            (spatial * similar, "součin: sousedé za skokem nepřispějí", GREY)]
+    for k, (weights, title, colour) in enumerate(rows, start=1):
+        ax = fig.add_subplot(grid[k, 0])
+        ax.axvspan(c - r - 0.5, c + r + 0.5, color=LIGHT, zorder=0)
+        ax.bar(window, weights, color=colour, width=0.8)
+        ax.set_ylim(0, 1.1)
+        ax.set_title(title, fontsize=11)
+    for ax in fig.axes:
+        ax.set_xlim(-0.5, n - 0.5)
+        ax.axvline(step_at - 0.5, color="#bbbbbb", lw=1, ls="--", zorder=0)
+        ax.set_xticks([])
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+    ax = fig.add_subplot(grid[:, 1])
+    ax.plot(x, f, "o", color="#bbbbbb", ms=3.5, label="zašuměný skok")
+    ax.plot(x, gauss, color=BLUE, lw=2.2, label="Gauss: šum zmizel, skok se rozmazal")
+    ax.plot(x, bilateral_row, color=ORANGE, lw=2.2, label="bilaterální: šum zmizel, skok zůstal")
+    ax.set_xlim(-0.5, n - 0.5)
+    ax.set_ylim(0.1, 0.9)
+    ax.set_xticks([])
+    ax.set_title("výsledek pro celý řádek", fontsize=11)
+    ax.legend(frameon=False, fontsize=10, loc="upper left")
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    save(fig, "bilateral_1d.png")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     make_photo()
@@ -723,6 +903,7 @@ def main():
     edge_modes()
     shared_tile()
     sobel()
+    sobel_window()
     bilateral()
     second_derivative()
     numpy_shifts()
@@ -732,6 +913,9 @@ def main():
     box_window()
     spaces()
     spaces_split()
+    sharpen_profile()
+    sharpen_photo()
+    bilateral_1d()
     print("wrote", sorted(p.name for p in OUT.glob("*.png")))
 
 

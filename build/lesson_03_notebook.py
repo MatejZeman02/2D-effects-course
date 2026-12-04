@@ -12,13 +12,15 @@ A picture from imgs/3 is written as @img(file, width, alt text).
 The solutions are constants near the top, so the markdown shows exactly the
 code that test_lesson_03.py runs.
 
-The lesson opens with a brainstorm of how to blur and how to find edges, then
-goes from the mean of the whole photo to a square around each pixel. Separability
-is explained by the associativity of convolution. Sobel is a finished kernel to play
-with. The lesson is short, because lesson 4 follows in the same slot. The NumPy port
-in section 5 is given and is homework, its only task is copying it into Krita. The
-bilateral filter is an optional bonus after it, and so are the edge rules, the shared
-memory and the second derivative.
+The lesson fills a whole class. It opens with a brainstorm of how to blur and how
+to find edges, then goes from the mean of the whole photo to a square around each
+pixel, worked out for one pixel in NumPy and in plain Python, and only mentions the
+rules for what lies past the edge. Separability is explained by the associativity
+of convolution and shown by one kernel run twice from Python, then timed. Sobel is
+worked out for one pixel and then a finished kernel, and sharpening has a section
+of its own with pictures. The NumPy port in section 6 is given, its only task is
+copying it into Krita in class. The bilateral filter in section 7 is the last task,
+and the shared memory and the second derivative are optional.
 """
 import re
 import textwrap
@@ -348,53 +350,136 @@ def pixel(ivec2 at) -> vec4:
             weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
-BLUR_X_BODY = """\
+# Section 3's two passes are one kernel, run from Python twice: along the rows of the photo, then
+# along the columns of what the first run wrote. Each run reads sRGB and writes sRGB, so the layer
+# between them looks like any other.
+PASS = """\
+import linear_srgb_color_space
+
+uniform float sigma = 3.0
+uniform bool along_y = false
+
+
+# One pass of the Gaussian, along the row, or along the column with along_y.
+def pixel(ivec2 at) -> vec4:
+    ivec2 step = ivec2(1, 0)
+    if along_y:
+        step = ivec2(0, 1)
     int r = int(ceil(3.0 * sigma))
     vec3 total = vec3(0.0)
     float weight = 0.0
-    for dx in range_inclusive(-r, r):
-        float k = exp(-float(dx * dx) / (2.0 * sigma * sigma))
-        total += k * srgb_to_linear_srgb(src[at + ivec2(dx, 0)].rgb)
+    for i in range_inclusive(-r, r):
+        float k = exp(-float(i * i) / (2.0 * sigma * sigma))
+        total += k * srgb_to_linear_srgb(src[at + i * step].rgb)
         weight += k
-    return vec4(total / weight, 1.0)"""
+    return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
-BLUR_X = f"""\
-%%gmacs "coffee" -> "Blur X" halo=32
-import linear_srgb_color_space
+PASSES = f'''\
+# Gauss in two passes: the kernel below runs along the rows of the photo, then along the columns of what it wrote.
+PASS = """
+{PASS}
+"""
 
-uniform float sigma: hint_range(0.5, 8) = 3.0
-
-
-# The first pass, along the row. It keeps linear light in the layer, which the
-# second pass reads as it is.
-def pixel(ivec2 at) -> vec4:
-{BLUR_X_BODY}"""
+sigma = 3.0                                  # the same as the slider of Gauss 2D
+for read, write, along_y in (("coffee", "Blur X", False), ("Blur X", "Blur Y", True)):
+    doc.kernel({{"source": PASS, "name": "pixels", "layer": read, "into": write, "halo": 32,
+                "params": {{"sigma": sigma, "along_y": along_y}}}})
+doc.layer("Blur Y").show()'''
 
 BENCH = """\
+# Both ways at the sigma they last ran with. Try sigma 8 in Gauss 2D and above: the radius grows from 9 to 24.
 two_d = sara.bench("Gauss 2D", runs=10)
 rows = sara.bench("Blur X", runs=10)
 columns = sara.bench("Blur Y", runs=10)
 print(f"one pass, 2D:  {two_d.gpu_ms:8.2f} ms")
 print(f"two passes:    {rows.gpu_ms + columns.gpu_ms:8.2f} ms")"""
 
-BLUR_Y = """\
-%%gmacs "Blur X" -> "Blur Y" halo=32
+# Section 1's box mean of one pixel by hand, the orange window of box_window.png.
+BOX_NUMPY = """\
+# The middle pixel of the orange window above: its 3 x 3 neighbourhood f and the weights w.
+f = np.array([[0.1, 0.1, 0.1],
+              [0.1, 0.1, 0.5],
+              [0.1, 0.5, 0.9]])
+w = np.full((3, 3), 1 / 9)
+
+print(f"{np.sum(w * f):.2f}")                # times element by element, then summed
+print(f"{w.ravel() @ f.ravel():.2f}")        # the dot product of the two as vectors of nine numbers"""
+
+BOX_LOOPS = """\
+# The same in plain Python, the way a kernel computes its pixel on the GPU: two loops over the window.
+f = [[0.1, 0.1, 0.1],
+     [0.1, 0.1, 0.5],
+     [0.1, 0.5, 0.9]]
+w = [[1 / 9, 1 / 9, 1 / 9],
+     [1 / 9, 1 / 9, 1 / 9],
+     [1 / 9, 1 / 9, 1 / 9]]
+
+g = 0.0
+for j in range(-1, 2):          # the neighbour's row, -1 above the pixel and 1 below
+    for i in range(-1, 2):      # its column, -1 left and 1 right
+        g += w[1 + j][1 + i] * f[1 + j][1 + i]
+print(f"{g:.2f}")"""
+
+# Section 4's Sobel of one pixel by hand, the pixel of sobel_window.png.
+SOBEL_BY_HAND = """\
+# One pixel of Sobel by hand: the lightness L of its 3 x 3 neighbourhood times each kernel, summed.
+L = np.array([[0.2, 0.2, 0.2],
+              [0.2, 0.2, 0.8],
+              [0.2, 0.8, 0.8]])
+Gx = np.array([[-1, 0, 1],
+               [-2, 0, 2],
+               [-1, 0, 1]])
+Gy = Gx.T
+
+gx = np.sum(Gx * L)
+gy = np.sum(Gy * L)
+print(f"gradient ({gx:.1f}, {gy:.1f}), edge strength {np.hypot(gx, gy):.2f}")"""
+
+SHARPEN_SIGMA, SHARPEN_AMOUNT = 2.0, 1.0       # the sharpen kernel's opening values
+
+SHARPEN = f"""\
+%%gmacs "coffee" -> "Sharpen"
 import linear_srgb_color_space
+import oklab_color_space
 
-uniform float sigma: hint_range(0.5, 8) = 3.0
+uniform float sigma: hint_range(0.5, 4) = {SHARPEN_SIGMA}
+uniform float amount: hint_range(0, 4) = {SHARPEN_AMOUNT}
+uniform int view: hint_enum("Blurred", "Detail", "Sharpened") = 2
+
+const int BLURRED = 0
+const int DETAIL = 1
+const int SHARPENED = 2
 
 
-# The second pass, along the column of what the first pass wrote, in linear
-# light already, so only the result is encoded to sRGB.
+def lab(ivec2 p) -> vec3:
+    return linear_srgb_to_oklab(srgb_to_linear_srgb(src[p].rgb))
+
+
+def shown(vec3 c) -> vec4:
+    \"\"\"An OKLab colour in sRGB, cut to what the screen shows.\"\"\"
+    return vec4(linear_srgb_to_srgb(clamp(oklab_to_linear_srgb(c), 0.0, 1.0)), 1.0)
+
+
+# f + amount (f - blur(f)) on the OKLab lightness L, the colour stays.
 def pixel(ivec2 at) -> vec4:
     int r = int(ceil(3.0 * sigma))
-    vec3 total = vec3(0.0)
+    float blurred = 0.0
     float weight = 0.0
     for dy in range_inclusive(-r, r):
-        float k = exp(-float(dy * dy) / (2.0 * sigma * sigma))
-        total += k * src[at + ivec2(0, dy)].rgb
-        weight += k
-    return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
+        for dx in range_inclusive(-r, r):
+            float k = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma))
+            blurred += k * lab(at + ivec2(dx, dy)).x
+            weight += k
+    blurred /= weight
+    vec3 c = lab(at)
+    float detail = c.x - blurred
+    match view:
+        case BLURRED:
+            return shown(vec3(blurred, c.yz))
+        case DETAIL:
+            return vec4(vec3(0.5 + 2.0 * detail), 1.0)     # grey plus twice the detail, so a negative one shows
+        case SHARPENED:
+            return shown(vec3(c.x + amount * detail, c.yz))"""
 
 BILATERAL_STUB = """\
             # TODO: times the colour weight, a Gaussian of how far lab(p) lies from centre"""
@@ -430,44 +515,6 @@ def pixel(ivec2 at) -> vec4:
             total += k * srgb_to_linear_srgb(src[p].rgb)
             weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
-
-SOLUTION_FETCH = """\
-        case CLAMP:
-            return src[clamp(p, ivec2(0), SIZE - 1)]
-        case MIRROR:
-            return src[min(max(p, -1 - p), 2 * SIZE - 1 - p)]
-        case WRAP:
-            return src[p - SIZE * ivec2(floor(vec2(p) / vec2(SIZE)))]"""
-
-SHIFT = (160, 96)             # the edge kernel's opening shift, dx and dy
-
-EDGES = f"""\
-%%gmacs "coffee" -> "Shifted" halo=256
-uniform int mode: hint_enum("Zero", "Clamp", "Mirror", "Wrap") = 3
-uniform int dx: hint_range(-256, 256) = {SHIFT[0]}
-uniform int dy: hint_range(-256, 256) = {SHIFT[1]}
-
-const int ZERO = 0
-const int CLAMP = 1
-const int MIRROR = 2
-const int WRAP = 3
-const ivec2 SIZE = ivec2({WIDTH}, {HEIGHT})
-
-
-def fetch(ivec2 p) -> vec4:
-    \"\"\"The pixel at p, wherever p lies, by the edge rule mode picks.\"\"\"
-    bool inside = p.x >= 0 and p.y >= 0 and p.x < SIZE.x and p.y < SIZE.y
-    match mode:
-        case ZERO:
-            if inside:
-                return src[p]
-            return vec4(0.0, 0.0, 0.0, 1.0)
-{SOLUTION_FETCH}
-    return vec4(0.0, 0.0, 0.0, 1.0)
-
-
-def pixel(ivec2 at) -> vec4:
-    return fetch(at - ivec2(dx, dy))"""
 
 SHARED = """\
 %%gmacs "coffee" -> "Blur X shared" halo=32 sigma=3
@@ -506,7 +553,7 @@ def blur_x_shared():
         float k = exp(-float(dx * dx) / (2.0 * sigma * sigma))
         total += k * row[int(local_id.x) + R_MAX + dx]
         weight += k
-    dst[pixel] = vec4(total / weight, 1.0)"""
+    dst[pixel] = vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
 SOBEL_BODY = """\
     vec2 g = vec2(0.0)
@@ -706,14 +753,9 @@ explore(gauss_2d)'''
 md(r"""
 # Lekce 3: Konvoluce, rozmazání a hrany
 
-Lekce odpovídá na tři otázky: jak fotku rozmazat, jak v ní najít hrany a jak z ní odstranit šum, aby hrany zůstaly ostré. Cestou napíšete konvoluci, spustíte Gaussovo rozmazání ve dvou průchodech a vyzkoušíte Sobelův detektor hran. Doma přepíšete rozmazání a zaostření do filtru pro Kritu. Lekce je krátká, hned za ní ve stejném bloku následuje lekce 4 o frekvencích. Rozmazání, které nechá hrany, a pravidla okraje jsou nepovinné.
+Lekce odpovídá na tři otázky: jak fotku rozmazat, jak v ní najít hrany a jak odstranit šum, aby hrany zůstaly ostré. Všechny tři odpovědi začínají u konvoluce, váženého součtu okolí každého pixelu.
 
-Spusťte buňku. Otevře nový dokument a vloží do něj fotku jako vrstvu `coffee`. Vpravo má místo dřeva tři nakreslené předměty, na kterých se filtry liší nejvíc: žluté slunce na modré obloze, černou čáru pod úhlem 45° na bílé a drobná světla v noci.
-
-<details><summary>📖 K čemu je plátno 1200 × 800</summary>
-
-Je stejně velké jako fotka. Kernely z ní čtou a píšou do vrstev o stejné velikosti.
-</details>
+Spusťte buňku. Otevře nový dokument a vloží do něj fotku jako vrstvu `coffee`. Vpravo má místo dřeva tři nakreslené předměty, na kterých se filtry liší nejvíc: žluté slunce na modré obloze, černou čáru pod úhlem 45° na bílé a světla v noci.
 """)
 
 code(f"""
@@ -733,18 +775,19 @@ md(r"""
 
 | Zápis | Co dělá | Sekce |
 |---|---|---|
+| `halo=32` na prvním řádku buňky | kernel smí číst až 32 pixelů za okrajem plátna | 1 |
 | `uniform float own[4]` | matice 2 × 2 jako mřížka políček pod buňkou, čtená po řádcích | 2 |
-| `halo=32` na prvním řádku buňky | kernel smí číst až 32 pixelů za okrajem vrstvy | 3 |
-| `min`, `max`, `clamp` na `ivec2`, `floor` na `vec2` a převod `ivec2(...)` | po složkách | 7, nepovinné |
 | `kernel`, `image`, `params:`, `dst[pixel] = v` | celý kernel místo funkce `pixel`, s obrázky a parametry | nepovinné |
 | `shared`, `barrier()`, `local_id`, `group_id` | sdílená paměť skupiny vláken, čekání na celou skupinu a čísla vlákna a skupiny | nepovinné |
 
-**NumPy**
+**Python a NumPy**
 
 | Volání | Co dělá | Sekce |
 |---|---|---|
-| `np.pad(a, šířky, mode=...)` | pole rozšířené o okraje podle pravidla, `"edge"`, `"symmetric"`, `"wrap"` nebo `"constant"` | 5 |
-| `a[:, i:i + w]` | výřez pole, pohled na stejná data bez kopie | 5 |
+| `a.ravel()`, `u @ v` | pole jako jeden dlouhý vektor a skalární součin dvou vektorů | 1 |
+| `doc.kernel({...})` | spustí kernel z textu v Pythonu, jako buňka `%%gmacs` bez posuvníků | 3 |
+| `np.pad(a, šířky, mode=...)` | pole rozšířené o okraje podle pravidla, `"edge"`, `"symmetric"`, `"wrap"` nebo `"constant"` | 6 |
+| `a[:, i:i + w]` | výřez pole, pohled na stejná data bez kopie | 6 |
 
 </details>
 """)
@@ -752,7 +795,7 @@ md(r"""
 md(r"""
 ## Cíl lekce
 
-Cíl je jeden hotový kernel. Počítá jinak a rychleji než kód, který v lekci napíšete, aby se posuvníky hýbaly plynule. `effect` vybírá jeden ze tří efektů lekce. `blur_size` říká, jak daleko rozmazání sahá, a platí pro `Blur` i `Denoise`. `tolerance` platí jen pro `Denoise`: jak moc se smí barva souseda lišit, aby se ještě přimíchal. `noisy_photo` přidá do fotky zrno, na kterém je vidět, co `Denoise` umí.
+Cíl je jeden hotový kernel, rychlejší než kód z lekce, aby se posuvníky hýbaly plynule. `effect` vybírá efekt. `blur_size` říká, jak daleko rozmazání sahá, u `Blur` i `Denoise`. `tolerance` u `Denoise` říká, jak moc se smí barva souseda lišit, aby se ještě přimíchal. `noisy_photo` přidá do fotky zrno, na kterém je vidět, co `Denoise` umí.
 """)
 
 code(GOAL, hidden=True)
@@ -789,7 +832,7 @@ Rozmazání to není, vznikne mozaika (*pixelation*). Dva sousední pixely ze dv
 
 <details><summary>Smíchat posunuté kopie fotky</summary>
 
-Ano. Fotka smíchaná se svými posunutými kopiemi je rozmazaná. Pár kopií s velkým posunem dá dvojitý obraz, kopie posunuté o každý pixel dají hladké rozmazání. S různými vahami kopií je to konvoluce, sekce 2, a NumPy ji tak počítá, sekce 5.
+Ano. Fotka smíchaná se svými posunutými kopiemi je rozmazaná. Pár kopií s velkým posunem dá dvojitý obraz, kopie posunuté o každý pixel dají hladké rozmazání. S různými vahami kopií je to konvoluce, sekce 2, a NumPy ji tak počítá, sekce 6.
 
 @img(idea_shifted.png, 780, Původní výřez, průměr devíti kopií posunutých o 12 pixelů s mnohonásobným obrazem a průměr kopií posunutých o každý pixel do 8 s hladkým rozmazáním)
 
@@ -895,7 +938,7 @@ Funguje, je to medián. Prostřední hodnota z okolí hrany drží a zrno vyhlad
 
 <details><summary>Míchat jen sousedy podobné barvy</summary>
 
-Přesně tak. Soused za hranou má jinou barvu, a dostane proto malou váhu. To je bilaterální filtr, nepovinná sekce 6, a takhle počítá `Denoise` v cíli.
+Přesně tak. Soused za hranou má jinou barvu, a dostane proto malou váhu. To je bilaterální filtr, sekce 7, a takhle počítá `Denoise` v cíli.
 
 @img(idea_similar.png, 520, Zašuměný výřez a průměr jen sousedů podobné barvy: zrno zmizelo, okraj hrnku zůstal ostrý)
 
@@ -908,7 +951,7 @@ Přesně tak. Soused za hranou má jinou barvu, a dostane proto malou váhu. To 
 md(r"""
 ## 1. Rozmazání
 
-Rozmazaná fotka vypadá jako z nezaostřeného objektivu: světlo každého bodu se rozlije do kruhové skvrny a skvrny sousedních bodů se sečtou. K takovému výsledku se chceme přiblížit. Světla vpravo dole i odlesky na lžičce se rozlijí do kulatých jasných kruhů s ostrým okrajem. Krita má tenhle filtr pod jménem Lens Blur.
+Rozmazaná fotka vypadá jako z nezaostřeného objektivu: světlo každého bodu se rozlije do kruhu a kruhy sousedních bodů se sečtou. Světla vpravo dole a odlesky na lžičce se rozlijí do jasných kruhů s ostrým okrajem. Krita má tenhle filtr pod jménem Lens Blur.
 
 @img(lens_blur.png, 600, Pravá část fotky se lžičkou, sluncem, šikmou čárou a světly, a tatáž část rozmazaná jako objektivem: světla a odlesky jsou kulaté jasné kruhy s ostrým okrajem)
 
@@ -923,22 +966,60 @@ $$g(x, y) = \frac{1}{(2r + 1)^2} \sum_{j=-r}^{r} \sum_{i=-r}^{r} f(x + i,\, y + 
 
 @img(box_window.png, 900, Okolí pixelu se šikmou hranou, okno 3 krát 3 se stejnými vahami jedna devítina a výsledek, ve kterém má přechod přes hranu pět mezistupňů)
 
-Okno se posune na každý pixel a pixel dostane průměr svého okna. Na šikmé hraně je vidět, co čtverec dělá jinak než objektiv. Přes rovnou hranu by z okna 3 × 3 vyšly tři mezistupně, přes šikmou jich vyjde pět, protože čtverec sahá po úhlopříčce dál než do strany. Šikmá hrana se tak rozmaže víc než rovná a jasný bod se rozmaže do čtverce:
+Okno se posune na každý pixel a pixel dostane průměr svého okna. Pro pixel v oranžovém okně je to okno vynásobené vahami prvek po prvku a sečtené. V řeči lineární algebry je to skalární součin dvou vektorů o devíti číslech:
+""")
+
+code(BOX_NUMPY)
+
+md(r"""
+Totéž dvěma cykly v čistém Pythonu. Tak počítá kernel na GPU, každé vlákno pro svůj pixel:
+""")
+
+code(BOX_LOOPS)
+
+md(r"""
+Čtverec ale sahá po úhlopříčce dál než do strany. Šikmá hrana se proto rozmaže víc než rovná, v obrázku nahoře má pět mezistupňů a rovná by měla tři. Jasný bod se rozmaže do čtverce, ne do kruhu jako objektivem:
 
 @img(box_vs_lens.png, 600, Pravá část fotky rozmazaná průměrem čtverce 25 krát 25 se čtvercovými světly a objektivem s kulatými)
 
 Průměr okolí napíšete v sekci 2 jako jedno z jader konvoluce.
+
+### Za okrajem obrázku
+
+Pixel u okraje nemá sousedy na všech stranách, a kernel proto čte i za okrajem. Co tam najde, je potřeba zvolit:
+
+| Pravidlo | Za okrajem je | V NumPy |
+|---|---|---|
+| Zero | černá | `np.pad(..., mode="constant")` |
+| Clamp | nejbližší pixel na okraji, okraj se natáhne | `mode="edge"` |
+| Mirror | obrázek zrcadlený podle okraje | `mode="symmetric"` |
+| Wrap | protější okraj, obrázek se opakuje jako dlaždice | `mode="wrap"` |
+
+@img(edge_modes.png, 900, Fotka posunutá doprava dolů a čtyři pravidla pro to, co se objeví za okrajem: černá, natažený okraj, zrcadlo a dlaždice)
+
+Sára za okrajem plátna sama čte nejbližší pixel, tedy Clamp, ale jen do vzdálenosti 16 pixelů. Ještě dál přečte průhlednou černou, jako Zero. Kernel, který sahá dál, si řekne o víc na prvním řádku buňky, třeba `halo=32`. Jiné pravidlo si kernel napíše sám: souřadnici souseda za okrajem před čtením přepočítá dovnitř.
+
+<details><summary>❓ Otázka: které pravidlo se k čemu hodí?</summary>
+
+Které pravidlo se hodí k rozmazání fotky, které k rozmazání dlaždice textury a proč je Zero u rozmazání skoro vždy špatně?
+
+<details><summary>🔑 Odpověď</summary>
+
+U fotky Mirror nebo Clamp: za okrajem pokračuje něco podobného tomu, co je u okraje. Clamp u velkého poloměru dělá pruhy z natažených pixelů, Mirror ne. Textura, která se má opakovat, potřebuje Wrap, jinak by se na švech dlaždic objevil skok. Zero přimíchá do okrajů černou a okraje rozmazané fotky ztmavnou. Fourierova transformace v lekci o frekvencích bere obrázek vždy jako dlaždici, tedy Wrap.
+</details>
+
+</details>
 """)
 
 # --- 2. Convolution ---------------------------------------------------------------
 md(r"""
 ## 2. Konvoluce
 
-Průměr dává všem sousedům stejnou váhu. S různými vahami, i zápornými, umí tentýž výpočet víc než rozmazat. **Konvoluce** (*convolution*) dvou funkcí $f$ a $g$ je
+Průměr dává všem sousedům stejnou váhu. S různými vahami, i zápornými, umí tentýž výpočet víc než rozmazat. Je to **konvoluce** (*convolution*), pro funkce $f$ a $g$
 
 $$(f * g)(x, y) = \int_{-\infty}^{\infty} \int_{-\infty}^{\infty} g(u, v)\, f(x - u,\, y - v)\, \mathrm{d}u\, \mathrm{d}v$$
 
-V každém bodě $(x, y)$ sečte hodnoty $f$ z okolí, každou vynásobenou vahou $g(u, v)$ podle toho, o kolik je posunutá. Obrázek má jen pixely, integrál je proto součet a váhy tvoří malou matici $w$ s poloměrem $r$, **jádro** (*kernel*, tady ve významu matice vah, ne programu na GPU):
+V každém bodě sečte hodnoty $f$ z okolí, každou vynásobenou vahou $g(u, v)$ podle posunu. Obrázek má jen pixely, integrál je proto součet a váhy tvoří malou matici $w$ s poloměrem $r$, **jádro** (*kernel*, tady matice vah, ne program na GPU):
 
 $$(f * w)(x, y) = \sum_{j=-r}^{r} \sum_{i=-r}^{r} w(i, j)\, f(x - i,\, y - j)$$
 
@@ -955,7 +1036,7 @@ Mínus otočí jádro o 180°: váha $w(1, 0)$ patří sousedovi vlevo. Díky to
 
 Napište konvoluci podle vzorce výše. Poloměr jádra $r$ vrací `reach()`, váhu $w(i, j)$ funkce `weight(i, j)`, už vydělenou součtem všech vah. Soused $f(x - i,\, y - j)$ je `src[at - ivec2(i, j)]`. Nedokončený kernel vrací původní pixel.
 
-Jádro vybírá `preset`. Hotová jádra jsou velká, aby byl efekt vidět i na velké fotce. `Own 3 x 3` je vaše jádro z mřížky `own`, jeho levý horní roh. Zbytek jádra se do něj zrcadlí podle os x a y:
+Jádro vybírá `preset`. `Own 3 x 3` je vaše jádro z mřížky `own`, jeho levý horní roh, a zbytek se do něj zrcadlí podle os x a y:
 
 $$\begin{pmatrix} a & b \\ c & d \end{pmatrix} \quad\longrightarrow\quad \begin{pmatrix} a & b & a \\ c & d & c \\ a & b & a \end{pmatrix}$$
 
@@ -985,11 +1066,11 @@ Přepínejte `preset`:
 | `Disc 25 x 25` | průměr kruhu, rozmazání jako objektivem |
 | `Gauss 25 x 25` | měkké rozmazání, sekce 3 |
 | `Motion 25 x 1` | průměr řádku, rozmazání pohybem do strany |
-| `Sharpen 9 x 9` | k pixelu přičte dvakrát jeho rozdíl od průměru okolí, zaostří |
+| `Sharpen 9 x 9` | k pixelu přičte dvakrát jeho rozdíl od průměru okolí, zaostří, sekce 5 |
 | `Edges 5 x 5` | rozdíl pixelu od průměru okolí, zesílený 25krát, plochy zčernají |
 | `Emboss 5 x 5` | hrany světlé z jedné strany a tmavé z druhé, reliéf |
 
-Do mřížky jádra `Own 3 x 3` zkuste průměr `1 1 / 1 1`, hrany `-1 -1 / -1 8` a rozmazání jen do strany `0 0 / 1 1`. Na fotce 1200 × 800 je jádro 3 × 3 slabé, proto jsou hotová jádra větší.
+Do mřížky `Own 3 x 3` zkuste průměr `1 1 / 1 1`, hrany `-1 -1 / -1 8` a rozmazání jen do strany `0 0 / 1 1`. Hotová jádra jsou větší, protože jádro 3 × 3 je na fotce 1200 × 800 slabé.
 
 @img(kernel_gallery.png, 900, Výřez fotky po konvoluci s pěti hotovými jádry: kruh, pohyb, zaostření, hrany a reliéf)
 
@@ -1034,7 +1115,7 @@ Průměr okolí udělá z jasného bodu hranatou skvrnu, protože soused v rohu 
 
 $$k(i) = e^{-\frac{i^2}{2\sigma^2}}$$
 
-Posuňte `sigma`. Ve vzdálenosti $3\sigma$ je váha asi setina té prostřední, kernel proto sčítá jen do poloměru $r = \lceil 3\sigma \rceil$.
+Ve vzdálenosti $3\sigma$ je váha asi setina té prostřední, kernel proto sčítá jen do poloměru $r = \lceil 3\sigma \rceil$.
 """)
 
 code(GAUSS_1D_PLOT, hidden=True)
@@ -1048,13 +1129,13 @@ $$w(i, j) = e^{-\frac{i^2 + j^2}{2\sigma^2}}$$
 code(GAUSS_2D_PLOT, hidden=True)
 
 md(r"""
-Kernel sčítá sousedy do poloměru $r$ s vahami $w(i, j)$ a součet dělí součtem vah. Počítá v lineárním RGB. Poloměr roste se `sigma` až na 24 pixelů, a kernel proto má na prvním řádku `halo=32`: smí číst až 32 pixelů za okrajem vrstvy. Bez něj Sára čte jen 16 pixelů za okraj a dál dostane průhlednou černou.
+Kernel sčítá sousedy do poloměru $r$ s vahami $w(i, j)$, v lineárním RGB, a dělí součtem vah. Poloměr dosáhne až 24 pixelů, proto `halo=32`.
 """)
 
 code(GAUSS_2D)
 
 md(r"""
-Gauss rozmaže světla do měkkých kulatých skvrn, blíž objektivu než průměr čtverce. Objektiv ale dělá kruhy s ostrým okrajem, stejně jasné od středu až k okraji. Gauss má jas nejvyšší uprostřed a k okraji ho plynule ztrácí:
+Gauss rozmaže světla do měkkých kulatých skvrn, blíž objektivu než průměr čtverce. Objektiv ale dělá kruhy s ostrým okrajem, stejně jasné až k okraji. Gauss má jas nejvyšší uprostřed a k okraji ho plynule ztrácí:
 
 @img(blur_shapes.png, 900, Pravá část fotky rozmazaná průměrem čtverce se čtvercovými světly, Gaussem s měkkými kulatými a objektivem s kulatými s ostrým okrajem)
 
@@ -1064,26 +1145,26 @@ OKLab měří rozdíly tak, jak je vidí oko. Proč v něm rozmazání nepočít
 
 <details><summary>🔑 Odpověď</summary>
 
-Rozmazání napodobuje objektiv a ten sčítá světlo. Množství světla je lineární RGB. OKLab bere ze světla třetí odmocninu, a jasné body proto v průměru váží málo: odlesky se po rozmazání zmenší a ztmavnou. Na slunci v sekci 2 je to vidět. OKLab se hodí tam, kde se měří rozdíl, který vidí oko: u zaostření, hran a barevné váhy bilaterálního filtru.
+Rozmazání napodobuje objektiv a ten sčítá světlo. Množství světla je lineární RGB. OKLab bere ze světla třetí odmocninu, a jasné body proto v průměru váží málo: odlesky se po rozmazání zmenší a ztmavnou. OKLab se hodí tam, kde se měří rozdíl, který vidí oko: u zaostření, hran a barevné váhy bilaterálního filtru.
 </details>
 
 </details>
-""")
 
-md(r"""
 ### Oddělitelnost
 
-Kernel čte $(2r + 1)^2$ sousedů, při $\sigma = 8$ je to 2401 sousedů na pixel. Gaussova váha je ale součin váhy podle $i$ a váhy podle $j$:
+Kernel čte $(2r + 1)^2$ sousedů na pixel, při $\sigma = 8$ přes dva tisíce. Gaussova váha je ale součin váhy podle $j$ a váhy podle $i$:
 
 $$e^{-\frac{i^2 + j^2}{2\sigma^2}} = e^{-\frac{j^2}{2\sigma^2}} \cdot e^{-\frac{i^2}{2\sigma^2}}$$
 
-Konvoluce řádku $g_\text{ř}$ se sloupcem $g_\text{s}$ dá právě matici těchto součinů, takže Gaussovo jádro je $G = g_\text{ř} * g_\text{s}$. Konvoluce je navíc asociativní, a proto
+Gaussovo jádro je tedy matice všech součinů vah sloupce $g_\text{s}$ a vah řádku $g_\text{ř}$, a přesně tu dá jejich konvoluce, $G = g_\text{ř} * g_\text{s}$. Konvoluce je asociativní, a proto
 
 $$f * G = f * (g_\text{ř} * g_\text{s}) = (f * g_\text{ř}) * g_\text{s}$$
 
-Stačí rozmazat každý řádek a výsledek pak rozmazat po sloupcích. Dva průchody čtou $2(2r + 1)$ sousedů místo $(2r + 1)^2$, při $\sigma = 8$ tedy 98 místo 2401. Jádro, které jde takto rozložit na sloupec a řádek, je **oddělitelné** (*separable*).
+Fotku stačí rozmazat po řádcích a výsledek pak po sloupcích. Dva průchody čtou $2(2r + 1)$ sousedů místo $(2r + 1)^2$. Jádro, které jde takto rozložit na sloupec a řádek, je **oddělitelné** (*separable*).
 
-@img(separable.png, 900, Dvourozměrné Gaussovo jádro jako součin sloupce a řádku a počet čtených sousedů obou postupů v závislosti na poloměru)
+Rozdíl roste s rozlišením. Stejné rozmazání potřebuje na dvakrát větším obrázku dvakrát větší poloměr. Jeden průchod pak čte na pixel čtyřikrát víc sousedů, dva průchody jen dvakrát víc:
+
+@img(separable.png, 900, Dvourozměrné Gaussovo jádro jako součin sloupce a řádku a počet čtených sousedů na pixel obou postupů podle poloměru, s poloměry stejného rozmazání na obrázcích FullHD, 4K a 8K)
 
 <details><summary>📖 Proč je konvoluce asociativní</summary>
 
@@ -1092,64 +1173,26 @@ Je to součet součinů a ten jde sčítat v libovolném pořadí (posuny $\math
 $$\bigl((f * a) * b\bigr)(\mathbf{x}) = \sum_{\mathbf{v}} b(\mathbf{v}) \sum_{\mathbf{u}} a(\mathbf{u})\, f(\mathbf{x} - \mathbf{u} - \mathbf{v}) = \sum_{\mathbf{t}} \underbrace{\Bigl(\sum_{\mathbf{u} + \mathbf{v} = \mathbf{t}} a(\mathbf{u})\, b(\mathbf{v})\Bigr)}_{(a * b)(\mathbf{t})} f(\mathbf{x} - \mathbf{t}) = \bigl(f * (a * b)\bigr)(\mathbf{x})$$
 </details>
 
-<details><summary>❓ Otázka: je oddělitelný průměr a jádro hran?</summary>
-
-Je oddělitelný průměr 3 × 3? A jádro hran −1 −1 −1 / −1 8 −1 / −1 −1 −1?
-
-<details><summary>🔑 Odpověď</summary>
-
-Průměr ano, je to sloupec $(1\;1\;1)^{\mathsf T} / 3$ s řádkem $(1\;1\;1) / 3$. Jádro hran ne. V matici sloupce s řádkem je každý řádek násobkem téhož řádku, ale $(-1\;\,{-1}\;\,{-1})$ a $(-1\;\,8\;\,{-1})$ násobky nejsou.
-</details>
-
-</details>
-
-### První průchod
-
-Gaussovo jádro je oddělitelné, $w(i, j) = k(i)\, k(j)$ s $k(i) = e^{-i^2 / 2\sigma^2}$. První průchod proto rozmaže každý řádek, druhý pak každý sloupec toho, co napsal první. Pro řádek $y$:
-
-$$g(x, y) = \frac{\sum_{i=-r}^{r} k(i)\, f(x + i, y)}{\sum_{i=-r}^{r} k(i)}$$
-
-Je to tatáž smyčka jako v úkolu 1, jen přes jednu souřadnici. Kernel je hotový. Výsledek nechá v lineárním RGB, druhý průchod ho čte tak, jak je, a do sRGB převede až výsledek. V Sáře proto vrstva `Blur X` vypadá tmavší.
+Buňka spustí jeden kernel dvakrát: po řádcích na fotku do vrstvy `Blur X` a po sloupcích na `Blur X` do `Blur Y`. `Blur Y` vypadá stejně jako `Gauss 2D`.
 """)
 
-code(BLUR_X)
-
-md(r"""
-Druhý průchod čte vrstvu `Blur X`. Po změně `sigma` v prvním průchodu nastavte stejnou hodnotu i ve druhém, sám se nespustí. Vrstva `Blur Y` má vypadat stejně jako `Gauss 2D`.
-""")
-
-code(BLUR_Y)
-
-md(r"""
-Kolik času dva průchody ušetří, změří `sara.bench`. Nechte všude `sigma` na 3 a spusťte buňku:
-""")
+code(PASSES)
 
 code(BENCH)
-
-md(r"""
-<details><summary>📖 Větší poloměr</summary>
-
-Nastavte `sigma` ve všech třech kernelech na 8 a buňku spusťte znovu. Poloměr vzrostl z 9 na 24. Jeden průchod čte $49^2 / 19^2$, asi 6.7krát víc sousedů, dva průchody $98 / 38$, asi 2.6krát víc. Naměřené poměry tomu odpovídají jen zhruba. GPU čte sousedy z rychlé vyrovnávací paměti (*cache*), a u malého poloměru tvoří většinu času spuštění a zápis vrstvy. Dva průchody navíc celou vrstvu `Blur X` jednou zapíšou a znovu přečtou, takže při malém poloměru nemusí vyhrát. Nakonec vraťte `sigma` všude na 3.
-</details>
-""")
 
 # --- 4. Sobel ---------------------------------------------------------------------
 md(r"""
 ## 4. Hrany
 
-Hrana je místo, kde se rychle mění světlost. Jak rychle se mění, měří derivace. Pro světlost $f$ podél řádku je to sklon sečny přes krok $h$, když se krok zmenšuje k nule:
+Hrana je místo, kde se rychle mění světlost, a rychlost změny měří derivace. Pro světlost $f$ podél řádku:
 
 $$f'(x) = \lim_{h \to 0} \frac{f(x + h) - f(x)}{h}$$
 
-Pixely ale mají krok nejméně jeden pixel, menší $h$ nemáme. Limitu proto vynecháme a dosadíme $h = 1$. Vyjde **dopředná diference**:
-
-$$f'(x) \approx \frac{f(x + 1) - f(x)}{1} = f(x + 1) - f(x)$$
-
-Je to jádro $(-1\;\,1)$ na pixelech $x$ a $x + 1$. Měří ale sklon mezi nimi, o půl pixelu vpravo od $x$. Zpětná diference $f(x) - f(x - 1)$ měří sklon o půl pixelu vlevo. Jejich průměr leží přesně na $x$ a je to **centrální diference**:
+Menší krok než jeden pixel nemáme, dosadíme proto $h = 1$. Vyjde **dopředná diference** $f(x + 1) - f(x)$, jádro $(-1\;\,1)$. Ta ale měří sklon o půl pixelu vpravo od $x$. Průměr dopředné a zpětné diference leží přesně na $x$ a je to **centrální diference**:
 
 $$f'(x) \approx \frac{\big(f(x + 1) - f(x)\big) + \big(f(x) - f(x - 1)\big)}{2} = \frac{f(x + 1) - f(x - 1)}{2}$$
 
-Totéž dá limita se sečnou souměrnou kolem $x$, $f'(x) = \lim_{h \to 0} \frac{f(x + h) - f(x - h)}{2h}$, s $h = 1$. Váhy sousedů $x - 1$, $x$, $x + 1$ jsou $\frac{1}{2}(-1\;\,0\;\,1)$. Polovinu vynecháme, hranu najde i dvojnásobek a sílu stejně nastaví posuvník `gain`. Zbude jádro $(-1\;\,0\;\,1)$: pravý soused minus levý.
+Polovinu vynecháme, sílu hrany stejně nastaví posuvník. Zbude jádro $(-1\;\,0\;\,1)$: pravý soused minus levý.
 
 <details><summary>📖 Proč je centrální diference přesnější</summary>
 
@@ -1160,19 +1203,25 @@ $$f(x \pm h) = f(x) \pm h\,f'(x) + \frac{h^2}{2}\,f''(x) \pm \frac{h^3}{6}\,f'''
 Dopředná diference z něj dá $\frac{f(x + h) - f(x)}{h} = f'(x) + \frac{h}{2}\,f''(x) + O(h^2)$, chybu úměrnou $h$. Po odečtení obou řádků se členy se sudou mocninou $h$ odečtou, a centrální diference dá $\frac{f(x + h) - f(x - h)}{2h} = f'(x) + \frac{h^2}{6}\,f'''(x) + O(h^4)$, chybu úměrnou $h^2$. Na pixelech je $h = 1$ a chyba závisí na tom, jak rychle se fotka mění. Na pomalých změnách je centrální diference přesnější a hlavně nemá posun o půl pixelu.
 </details>
 
-Ve 2D má světlost $f(x, y)$ dvě **parciální derivace**, $\frac{\partial f}{\partial x}$ podél řádku a $\frac{\partial f}{\partial y}$ podél sloupce. Obě se spočítají stejně: jádro $(-1\;\,0\;\,1)$ v řádku a totéž jádro postavené do sloupce. Jeden řádek ale zachytí i šum. **Sobelův operátor** proto rozdíl zprůměruje přes tři řádky s vahami $(1\;\,2\;\,1)$. Podle sekce 3 je to konvoluce sloupce s řádkem, oddělitelné jádro:
+Ve 2D má světlost dvě derivace, podél řádku a podél sloupce, obě s jádrem $(-1\;\,0\;\,1)$, jednou v řádku a jednou ve sloupci. **Sobelův operátor** rozdíl navíc zprůměruje přes tři řádky s vahami $(1\;\,2\;\,1)$, aby méně chytal šum. Je to konvoluce sloupce s řádkem, oddělitelné jádro jako Gauss:
 
 $$G_x = \begin{pmatrix} 1 \\ 2 \\ 1 \end{pmatrix} * \begin{pmatrix} -1 & 0 & 1 \end{pmatrix} = \begin{pmatrix} -1 & 0 & 1 \\ -2 & 0 & 2 \\ -1 & 0 & 1 \end{pmatrix} \qquad G_y = G_x^{\mathsf T}$$
 
-Dvojice derivací $(g_x, g_y)$ je **gradient**. Jeho délka je síla hrany, jeho směr míří od tmavé strany ke světlé, kolmo na hranu.
+Dvojice $(g_x, g_y)$ je **gradient**. Jeho délka je síla hrany, jeho směr míří od tmavé strany ke světlé, kolmo na hranu. Pro jeden pixel na šikmé hraně se okolí vynásobí každým jádrem prvek po prvku a sečte:
 
-@img(sobel.png, 900, Sobelova jádra Gx a Gy, gradient na hraně kolmo na ni a barevné kolo směrů, které kernel používá)
+@img(sobel_window.png, 900, Světlost okolí 3 krát 3 pixelu na šikmé hraně, vynásobená jádrem Gx a jádrem Gy prvek po prvku, součty 1.8 a 1.8 a gradient mířící ke světlému rohu)
+""")
 
-Kernel níže je hotový a počítá gradient světlosti OKLab L, $L(x, y)$ je `light(p)`:
+code(SOBEL_BY_HAND)
+
+md(r"""
+Kernel níže počítá totéž pro každý pixel fotky, ze světlosti OKLab L, `light(p)`:
 
 $$g_x = \sum_{j=-1}^{1} \sum_{i=-1}^{1} G_x(i, j)\, L(x + i, y + j), \qquad g_y = \sum_{j=-1}^{1} \sum_{i=-1}^{1} G_y(i, j)\, L(x + i, y + j)$$
 
-`g.x` je součet s jádrem $G_x$, `g.y` s jádrem $G_y$, oba najednou v jednom cyklu přes okolí. Váha $G_x$ v políčku `(i, j)` je `i * (2 - abs(j))`, váha $G_y$ totéž s prohozenými `i` a `j`. Funkce `shade` obarví hranu podle směru, když zapnete `direction`. Zkuste `gain` a `direction`.
+Oba součty běží v jednom cyklu. Váha $G_x$ v políčku `(i, j)` je `i * (2 - abs(j))`, váha $G_y$ totéž s prohozenými `i` a `j`. `gain` zesílí hrany, `direction` je obarví podle směru:
+
+@img(sobel.png, 640, Gradient na hraně ve výřezu fotky, kolmo na hranu, a barevné kolo směrů, které kernel používá)
 """)
 
 code(SOBEL)
@@ -1190,21 +1239,36 @@ Barva je směr gradientu, od tmavší strany ke světlejší. Tenká černá č�
 </details>
 """)
 
-# --- 5. NumPy and Krita, at home -----------------------------------------------------------
+# --- 5. Sharpening ------------------------------------------------------------------
 md(r"""
-## 5. Doma: do Krity
+## 5. Zaostření
 
-Krita kernely nespouští a NumPy nemá vlákno na pixel, umí ale celé pole najednou. Posunutý obrázek je **výřez** rozšířeného pole, `p[:, i:i + w]`, pohled na tatáž data bez kopie. Vážený součet $2r + 1$ výřezů je jeden průchod rozmazání.
+Zaostření nepřidá detaily, které fotka nemá. Oko ale soudí ostrost podle hran: čím víc se na hraně liší světlá strana od tmavé, tím ostřeji vypadá. Zaostření proto na hranách přidá kontrast, světlou stranu zesvětlí a tmavou ztmaví.
 
-@img(numpy_shifts.png, 760, Řádek rozšířený o okraje a pět výřezů posunutých o jeden pixel, každý vynásobený svou vahou a sečtený)
-
-Filtr je níže přepsaný do NumPy hotový, doma ho spustíte a vložíte do Krity. Spusťte obě buňky s kódem a pak třetí. První obsahuje převody barev, váhy Gaussova jádra `gaussian_1d` a `PARAMS`, druhá `blur` a `apply`.
-
-**Zaostření** (*unsharp mask*) přičte k obrázku jeho rozdíl od rozmazaného obrázku. Rozdíl jsou detaily menší než $\sigma$ a `sharpen` $a$ říká, kolikrát je zesílit:
+Kde jsou hrany a která strana je světlá, prozradí rozmazaná kopie. Ta hrany nemá, a **detail**, rozdíl fotky a rozmazané kopie, je proto na plochách nula, na světlé straně hrany kladný a na tmavé záporný. Zaostření přičte detail zesílený $a$krát:
 
 $$g = f + a\,\bigl(f - \text{blur}(f)\bigr)$$
 
-`Blur` počítá v lineárním RGB, `Sharpen` zaostří jen světlost L v OKLabu, jak ukázala sekce 2.
+@img(sharpen_profile.png, 900, Světlost přes měkkou hranu jako proužek a jako graf: původní, rozmazaná, detail jako jejich rozdíl a zaostřená se světlým a tmavým lemem po stranách hrany)
+
+Po stranách hrany vznikne světlý a tmavý lem a ten oko čte jako ostrost. Podobné lemy si oko samo domýšlí i tam, kde nejsou, na okrajích plynulého přechodu mezi dvěma plochami (*Machovy pruhy*). Metoda se jmenuje **maska neostrosti** (*unsharp mask*) podle fotokomory. K negativu se přiložil jeho rozmazaný pozitiv, neostrá maska. Ta ubrala hrubé tvary, zbyly hlavně hrany a tvrdší papír je při zvětšení zesílil.
+
+@img(sharpen_photo.png, 900, Výřez fotky, jeho rozmazaná kopie, detail kolem šedé a zaostření se slabým a silným a, kde jsou kolem hran viditelné světlé a tmavé lemy)
+
+$\sigma$ rozmazání říká, jak velké detaily zaostření zesílí, a $a$ jak moc. Velké $a$ nakreslí kolem hran viditelné lemy (*halo*) a zesílí i šum. Kernel zaostřuje jen světlost L v OKLabu, jak ukázala sekce 2. `view` ukáže každý krok: rozmazanou kopii, detail kolem šedé a výsledek.
+""")
+
+code(SHARPEN)
+
+# --- 6. NumPy and Krita ---------------------------------------------------------------
+md(r"""
+## 6. Do Krity
+
+Krita kernely nespouští, filtr pro ni je proto v NumPy. NumPy nemá vlákno na pixel, umí ale celé pole najednou. Posunutý obrázek je **výřez** rozšířeného pole, `p[:, i:i + w]`, pohled na tatáž data bez kopie, a vážený součet $2r + 1$ výřezů je jeden průchod rozmazání.
+
+@img(numpy_shifts.png, 760, Řádek rozšířený o okraje a pět výřezů posunutých o jeden pixel, každý vynásobený svou vahou a sečtený)
+
+Filtr je hotový a umí `Blur` ze sekce 3 a `Sharpen` ze sekce 5. První buňka obsahuje převody barev, váhy Gaussova jádra `gaussian_1d` a `PARAMS`, druhá `blur` a `apply`. Třetí ho spustí v Sáře.
 """)
 
 code(HELPERS_NP + "\n\n\n" + PARAMS_NP)
@@ -1234,7 +1298,7 @@ Kernel počítá jeden pixel, NumPy celé pole najednou. Tím se liší hlavně 
 
 ### 🎯 Úkol 2: filtr v Kritě
 
-V `krita/pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as np` obsahem obou buněk s kódem výše a nastavte `TITLE = "Blur and sharpen"`. Vyzkoušejte filtr v Kritě na vlastní fotce a porovnejte rychlost s Gaussovým rozmazáním, které má Krita vestavěné.
+V `krita/pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as np` obsahem prvních dvou buněk této sekce a nastavte `TITLE = "Blur and sharpen"`. Vyzkoušejte filtr v Kritě na vlastní fotce a porovnejte rychlost s Gaussovým rozmazáním, které má Krita vestavěné.
 
 <details><summary>💡 Nápověda</summary>
 
@@ -1254,21 +1318,23 @@ Průhledné pixely mají nějakou barvu, obvykle černou, a rozmazání ji přim
 </details>
 """)
 
-# --- 6. Bilateral, a bonus -----------------------------------------------------------------
+# --- 7. Bilateral ----------------------------------------------------------------------
 md(r"""
-## 6. Rozmazání, které nechá hrany (nepovinné)
+## 7. Rozmazání, které nechá hrany
 
-Tohle je bonus, do hodiny se nevejde.
-
-Gauss vyhladí šum a drobnou texturu, ale stejně rozmaže i hrany, třeba okraj hrnku. Chceme vyhladit plochy a hrany nechat ostré. Soused za hranou má jinou barvu než pixel uprostřed, dáme mu tedy malou váhu. **Bilaterální filtr** (*bilateral filter*) násobí Gaussovu váhu podle vzdálenosti druhou Gaussovou vahou podle rozdílu barev $\mathbf{c}$ v OKLabu:
+Gauss vyhladí šum a drobnou texturu, ale stejně rozmaže i hrany, třeba okraj hrnku. Soused za hranou má jinou barvu než pixel uprostřed, dáme mu proto malou váhu. **Bilaterální filtr** (*bilateral filter*) násobí Gaussovu váhu podle vzdálenosti druhou Gaussovou vahou podle rozdílu barev $\mathbf{c}$ v OKLabu a výsledek jako u Gausse dělí součtem vah:
 
 $$w(i, j) = e^{-\frac{i^2 + j^2}{2\sigma^2}} \cdot e^{-\frac{\lVert \mathbf{c}(x + i,\, y + j) - \mathbf{c}(x, y) \rVert^2}{2\sigma_c^2}}$$
 
-Výsledek se jako u Gausse dělí součtem vah.
+V jednom rozměru, na šumu se skokem. Pixel kousek před skokem má sousedy na obou stranách. Váha podle vzdálenosti bere oba, váha podle hodnoty jen ty z jeho strany:
+
+@img(bilateral_1d.png, 900, Zašuměný skok s jedním pixelem před ním a jeho okolím, váha sousedů podle vzdálenosti, podle hodnoty a jejich součin, který za skokem klesne na nulu, a vedle výsledek Gausse, který skok rozmaže, a bilaterálního filtru, který ho nechá ostrý)
+
+Na fotce, pro pixel na okraji hrnku:
 
 @img(bilateral.png, 900, Okolí pixelu na okraji hrnku, váha podle vzdálenosti, váha podle barvy a jejich součin, který za hranou skoro mizí)
 
-### 🎯 Bonus: bilaterální filtr
+### 🎯 Úkol 3: bilaterální filtr
 
 Doplňte barevnou váhu, druhý činitel vzorce výše. Funkce `lab(p)` vrátí barvu pixelu `p` v OKLabu, `centre` je barva pixelu uprostřed a `sigma_c` je $\sigma_c$. Nedokončený kernel je Gauss 2D.
 
@@ -1287,7 +1353,7 @@ Doplňte barevnou váhu, druhý činitel vzorce výše. Funkce `lab(p)` vrátí 
 code(BILATERAL, solve=[(BILATERAL_STUB, SOLUTION_BILATERAL)])
 
 md(r"""
-Porovnejte vrstvy `Bilateral` a `Gauss 2D`. S `sigma_c` 0.05 zůstanou okraj hrnku i lžička ostré, podšálek a dřevo se vyhladí. S velkou `sigma_c` se výsledek blíží `Gauss 2D`.
+Porovnejte vrstvy `Bilateral` a `Gauss 2D`. S `sigma_c` 0.05 zůstanou okraj hrnku i lžička ostré a podšálek se vyhladí. S velkou `sigma_c` se výsledek blíží `Gauss 2D`.
 
 <details><summary>❓ Otázka: proč to nejde ve dvou průchodech?</summary>
 
@@ -1301,49 +1367,9 @@ Barevná váha závisí na barvě pixelu uprostřed, a každý pixel má proto j
 </details>
 """)
 
-# --- 7. Edges of the picture -----------------------------------------------------------
-md(r"""
-## 7. Za okrajem obrázku (nepovinné)
-
-Pixel u okraje nemá sousedy na všech stranách. Co číst za okrajem, je potřeba zvolit:
-
-| Pravidlo | Za okrajem je | V NumPy |
-|---|---|---|
-| Zero | černá | `np.pad(..., mode="constant")` |
-| Clamp | nejbližší pixel na okraji, okraj se natáhne | `mode="edge"` |
-| Mirror | obrázek zrcadlený podle okraje | `mode="symmetric"` |
-| Wrap | protější okraj, obrázek se opakuje jako dlaždice | `mode="wrap"` |
-
-@img(edge_modes.png, 900, Fotka posunutá doprava dolů a čtyři pravidla pro to, co se objeví za okrajem: černá, natažený okraj, zrcadlo a dlaždice)
-
-Sára sama čte za okrajem nejbližší pixel, tedy Clamp, až do vzdálenosti `halo`. Kernel níže je hotový, posune fotku o `dx` a `dy` a za okrajem čte podle pravidla `mode`. Rozmazání u okraje čte za okraj stejně, jen méně daleko.
-
-<details><summary>📖 Jak fungují Mirror a Wrap</summary>
-
-Clamp je `clamp` po složkách. Mirror pro souřadnici $x$ v plátně šířky $W$ zrcadlí záporné $x$ na $-1 - x$ a $x \ge W$ na $2W - 1 - x$, což jde napsat funkcemi `max` a `min`. Wrap je zbytek po dělení šířkou, který je i pro záporné $x$ od 0 do $W - 1$. Operátor `%` v GLSL na záporných číslech výsledek nezaručuje, proto kernel počítá $x - W \lfloor x / W \rfloor$ s dělením ve `float`.
-</details>
-""")
-
-code(EDGES)
-
-md(r"""
-<details><summary>❓ Otázka: které pravidlo se k čemu hodí?</summary>
-
-Které pravidlo se hodí k rozmazání fotky, které k rozmazání dlaždice textury a proč je Zero u rozmazání skoro vždy špatně?
-
-<details><summary>🔑 Odpověď</summary>
-
-U fotky Mirror nebo Clamp: za okrajem pokračuje něco podobného tomu, co je u okraje. Clamp u velkého poloměru dělá pruhy z natažených pixelů, Mirror ne. Textura, která se má opakovat, potřebuje Wrap, jinak by se na švech dlaždic objevil skok. Zero přimíchá do okrajů černou a okraje rozmazané fotky ztmavnou. Fourierova transformace v lekci o frekvencích bere obrázek vždy jako dlaždici, tedy Wrap.
-</details>
-
-</details>
-""")
-
 # --- Optional -----------------------------------------------------------------------
 md(r"""
 ## Nepovinné: sdílená paměť a druhá derivace
-
-Obojí je rozšíření, které se do hodiny nevejde.
 
 <details><summary>📖 Sdílená paměť: rychlejší první průchod</summary>
 
@@ -1395,7 +1421,7 @@ Odečtení druhé derivace hranu zostří: na tmavé straně je $f''$ kladná a 
 
 Druhá derivace ale zesílí nejvíc ty nejjemnější detaily. Vlna $\cos \omega x$ vyjde z jádra $(1\;\,{-2}\;\,1)$ jako $-4\sin^2(\omega / 2)\,\cos\omega x$, tedy vynásobená číslem, které roste s frekvencí. Nejvíc tedy zesílí šum, a proto se Laplace počítá z rozmazaného obrázku (*Laplacian of Gaussian*, LoG).
 
-Zaostření z části Doma: do Krity (*unsharp mask*) je také identita minus Laplace, jen ve větším měřítku. Taylorův rozvoj rozmazání do druhého řádu, zprůměrovaný s Gaussovými vahami, dá
+Maska neostrosti ze sekce 5 je také identita minus Laplace, jen ve větším měřítku. Taylorův rozvoj rozmazání do druhého řádu, zprůměrovaný s Gaussovými vahami, dá
 
 $$\text{blur}(f) \approx f + \frac{\sigma^2}{2}\,\nabla^2 f, \qquad f + a\,(f - \text{blur}(f)) \approx f - a\,\frac{\sigma^2}{2}\,\nabla^2 f$$
 
@@ -1408,13 +1434,15 @@ md(r"""
 ## Shrnutí
 
 - Rozmazání míchá pixel s okolím: průměr celé fotky je jedna barva, průměr po blocích mozaika, průměr okolí každého pixelu rozmazání. Objektiv rozlije bod do kruhu, průměr okolí do čtverce.
+- Za okrajem obrázku je třeba něco číst. Sára sama čte nejbližší pixel, do vzdálenosti `halo`.
 - Konvoluce je vážený součet okolí. Součet vah 1 zachová plochy, součet 0 nechá jen změny.
 - Konvoluce je asociativní, a jádro, které je konvolucí sloupce s řádkem, jde proto spočítat ve dvou průchodech: $2(2r + 1)$ sousedů místo $(2r + 1)^2$. Takové je Gaussovo jádro, průměr i Sobel.
 - Rozmazání míchá světlo, a proto počítá v lineárním RGB. Zaostření a hrany měří rozdíly, jak je vidí oko, a proto počítají ze světlosti L v OKLabu.
 - Sobelův operátor odhadne gradient světlosti. Jeho délka je síla hrany, směr míří kolmo na hranu.
+- Zaostření přičte detail, rozdíl fotky a její rozmazané kopie. Na hranách vzniknou světlý a tmavý lem, které oko čte jako ostrost.
 - NumPy počítá konvoluci jako vážený součet posunutých výřezů celého pole, s okrajem podle zvoleného pravidla.
-- Bilaterální filtr (nepovinný) váží souseda i podle rozdílu barev a hrany nerozmaže. Jádro se mění od pixelu k pixelu, a dva průchody proto nejdou.
-- Co bude dál: konvoluce v obraze je násobení ve spektru. Právě to vysvětlí lekce 4, která následuje hned po této.
+- Bilaterální filtr váží souseda i podle rozdílu barev a hrany nerozmaže. Jádro se mění od pixelu k pixelu, a dva průchody proto nejdou.
+- Co bude dál: konvoluce v obraze je násobení ve spektru. To vysvětlí lekce 4.
 
 <details><summary>📖 Co jsme vynechali</summary>
 
@@ -1431,7 +1459,6 @@ md(r"""
 1. **Průměr v konstantním čase.** Napište průměr okolí v NumPy jako rozdíl kumulativních součtů, `np.cumsum`, takže čas nezávisí na poloměru. Třikrát za sebou dá skoro Gausse.
 2. **Bilaterální filtr v NumPy.** Přidejte do filtru pro Kritu režim `Bilateral`. Jako u `blur` je to vážený součet výřezů, jen váha každého výřezu je pole, ne číslo.
 3. **Ostření jen na hranách.** Použijte sílu hrany ze Sobela jako masku zaostření, aby se nezesílil šum na plochách.
-4. **Pravidla okraje sami.** Smažte v kernelu `Shifted` větve `CLAMP`, `MIRROR` a `WRAP` a napište je znovu, každá z pozice `p` spočítá pozici uvnitř plátna. Nápověda je v 📖 pod kernelem.
 
 </details>
 
