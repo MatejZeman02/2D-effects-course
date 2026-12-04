@@ -36,7 +36,7 @@ for source in (nb.HELPERS_NP, nb.SOLUTION_BLUR_NP, nb.SOLUTION_APPLY):
 srgb_to_linear, linear_to_srgb = space["srgb_to_linear"], space["linear_to_srgb"]
 gaussian_1d, blur = space["gaussian_1d"], space["blur"]
 
-SHARPEN = nb.preset_weights("Own 3 x 3")      # the own grid's opening values, mirrored
+SHARPEN = nb.preset_weights("Own grid", spread=1)   # the own grid's opening values, mirrored, 3 x 3
 GALLERY = {"Disc 25 x 25": "kruh 25 × 25", "Motion 25 x 1": "pohyb 25 × 1", "Sharpen 9 x 9": "zaostření 9 × 9",
            "Edges 5 x 5": "hrany 5 × 5", "Emboss 5 x 5": "reliéf 5 × 5"}
 
@@ -361,6 +361,26 @@ def sobel_window():
     ax.text(1, 2.85, "míří ke světlé straně, kolmo na hranu", ha="center", va="top", fontsize=10.5, color=GREY)
     bare(ax)
     save(fig, "sobel_window.png")
+
+
+def sobel_smoothing():
+    """The photo with the Sobel cell's grain, its edges by the central difference alone, the column
+    (0 4 0), and by Sobel, the column (1 2 1), both at the cell's opening gain of 2."""
+    img = load("coffee.png")[300:620, 380:760, :3].astype(np.float64)
+    rng = np.random.default_rng(5)
+    grainy = np.clip(img + nb.GRAIN * (rng.random(img.shape) - 0.5), 0, 1)
+    L = to_oklab(srgb_to_linear(grainy))[..., 0]
+    p = np.pad(L, 1, mode="edge")
+    h, w = L.shape
+
+    def strength(column):
+        gx = sum(i * column(j) * p[1 + j:1 + j + h, 1 + i:1 + i + w] for j in (-1, 0, 1) for i in (-1, 0, 1))
+        gy = sum(j * column(i) * p[1 + j:1 + j + h, 1 + i:1 + i + w] for j in (-1, 0, 1) for i in (-1, 0, 1))
+        return 2 * np.hypot(gx, gy)
+
+    idea("sobel_smoothing.png", [("fotka se zrnem", grainy),
+                                 ("bez průměru, sloupec (0 4 0)", strength(lambda j: 4 * (1 - abs(j)))),
+                                 ("Sobel, sloupec (1 2 1)", strength(lambda j: 2 - abs(j)))], width=3.6, height=3.3)
 
 
 def sobel():
@@ -906,6 +926,7 @@ def main():
     shared_tile()
     sobel()
     sobel_window()
+    sobel_smoothing()
     bilateral()
     second_derivative()
     numpy_shifts()

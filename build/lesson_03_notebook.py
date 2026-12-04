@@ -165,10 +165,18 @@ def goal():
             dst[pixel] = vec4(blur(pixel, ivec2(local_id.xy), true), 1.0)"""
 
 # Section 2's convolution reads the kernel its drop-down picks: the student's own 3 x 3, mirrored
-# from a 2 x 2 grid, or a larger preset. Each preset is its radius here and its weights in
-# preset_weights, whose sums the kernel divides by.
+# from a 2 x 2 grid and each weight spread over a square of spread pixels, or a larger preset. Each
+# preset is its radius here and its weights in preset_weights, whose sums the kernel divides by.
+SPREAD = 5                       # the own grid's opening spread, its 3 x 3 weights cover 15 x 15 pixels
+
+
+def own_reach(spread):
+    """The own grid's radius: three cells of spread pixels, the middle one centred."""
+    return (3 * spread - 1) // 2
+
+
 PRESETS = {
-    "Own 3 x 3": 1,
+    "Own grid": own_reach(SPREAD),
     "Box 15 x 15": 7,
     "Disc 25 x 25": 12,
     "Gauss 25 x 25": 12,
@@ -181,14 +189,15 @@ OWN = [0.0, -1.0, -1.0, 5.0]     # the own grid's opening corner, sharpen: 0 -1 
 PRESET_SIGMA = 4.0               # the Gauss preset's sigma, 3 sigma is its radius
 
 
-def preset_weights(name, own=OWN):
+def preset_weights(name, own=OWN, spread=SPREAD):
     """A preset's weights, (2r + 1, 2r + 1) with row j and column i from -r, divided by their sum
     unless it is 0, as the kernel's weight(i, j) answers them."""
-    r = PRESETS[name]
+    r = own_reach(spread) if name == "Own grid" else PRESETS[name]
     j, i = np.mgrid[-r:r + 1, -r:r + 1]
     centre = ((i == 0) & (j == 0)).astype(float)
     w = {
-        "Own 3 x 3": lambda: np.array(own, float)[(1 - abs(j)) * 2 + (1 - abs(i))],
+        "Own grid": lambda: np.array(own, float)[(1 - abs((j + r) // spread - 1)) * 2
+                                                 + (1 - abs((i + r) // spread - 1))] / spread ** 2,
         "Box 15 x 15": lambda: np.ones(i.shape),
         "Disc 25 x 25": lambda: (i * i + j * j <= r * r).astype(float),
         "Gauss 25 x 25": lambda: np.exp(-(i * i + j * j) / (2 * PRESET_SIGMA ** 2)),
@@ -216,6 +225,8 @@ SOLUTION_CONV = """\
 _NAMES = ", ".join(f'"{name}"' for name in PRESETS)
 _CONSTS = "\n".join(f"const int {name.split()[0].upper()} = {n}" for n, name in enumerate(PRESETS))
 _REACH = "\n".join(f"        case {name.split()[0].upper()}:\n            return {r}" for name, r in PRESETS.items())
+_REACH = _REACH.replace(f"case OWN:\n            return {PRESETS['Own grid']}",
+                        "case OWN:\n            return (3 * spread - 1) / 2     # three cells of spread pixels")
 _DISC = int((preset_weights("Disc 25 x 25") > 0).sum())       # pixels inside the disc
 _GAUSS_SUM = float(np.exp(-np.arange(-12, 13) ** 2 / (2 * PRESET_SIGMA ** 2)).sum() ** 2)
 
@@ -225,6 +236,7 @@ uniform int preset: hint_enum({_NAMES}) = 0
 uniform float own[4] = {{
      {OWN[0]:.1f}, {OWN[1]:.1f},
     {OWN[2]:.1f},  {OWN[3]:.1f}}}
+uniform int spread: hint_range(1, 9, 2) = {SPREAD}
 
 {_CONSTS}
 
@@ -242,7 +254,11 @@ def weight(int i, int j) -> float:
     float own_sum = 4.0 * own[0] + 2.0 * own[1] + 2.0 * own[2] + own[3]
     match preset:
         case OWN:
-            float w = own[(1 - abs(j)) * 2 + (1 - abs(i))]   # the grid is the top left corner, mirrored
+            int r = reach()
+            int gi = (i + r) / spread - 1          # the grid's column that covers the shift i, -1 to 1
+            int gj = (j + r) / spread - 1          # and its row
+            # The grid is the top left corner, mirrored, each weight shared by spread x spread pixels.
+            float w = own[(1 - abs(gj)) * 2 + (1 - abs(gi))] / float(spread * spread)
             if abs(own_sum) > 0.001:
                 return w / own_sum
             return w
@@ -559,11 +575,7 @@ def blur_x_shared():
         weight += k
     dst[pixel] = vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
-SOBEL_BODY = """\
-    vec2 g = vec2(0.0)
-    for j in range_inclusive(-1, 1):
-        for i in range_inclusive(-1, 1):
-            g += light(at + ivec2(i, j)) * vec2(i * (2 - abs(j)), j * (2 - abs(i)))"""
+GRAIN = 0.15                  # the Sobel cell's noisy_photo, each channel moved by up to half of it
 
 # XDoG beside Sobel, only to compare: the values are fixed, tuned by eye on the photo for clean lines
 # with few specks. Lesson 5 takes XDoG apart.
@@ -573,13 +585,16 @@ SOBEL = f"""\
 %%gmacs "coffee" -> "Sobel"
 import linear_srgb_color_space
 import oklab_color_space
+import noise
 
-uniform int method: hint_enum("Sobel", "XDoG") = 0
+uniform int method: hint_enum("Sobel", "Central difference", "XDoG") = 0
 uniform float gain: hint_range(0.25, 8) = 2.0
 uniform bool direction = false
+uniform bool noisy_photo = false
 
 const int SOBEL = 0
-const int XDOG = 1
+const int CENTRAL = 1
+const int XDOG = 2
 # XDoG's fixed values: the narrow blur's sigma, the wide one's k sigma, how much their difference
 # sharpens, the lightness below which ink starts and how fast it darkens.
 const float XDOG_SIGMA = {XDOG_SIGMA}
@@ -590,7 +605,12 @@ const float XDOG_PHI = {XDOG_PHI}
 
 
 def light(ivec2 p) -> float:
-    return linear_srgb_to_oklab(srgb_to_linear_srgb(src[p].rgb)).x
+    \"\"\"OKLab L of the photo at p, with grain added when noisy_photo is on.\"\"\"
+    vec3 c = src[p].rgb
+    if noisy_photo:
+        vec3 grain = vec3(sa_hash22(vec2(p)), sa_hash21(vec2(p) + vec2(37.0, 11.0))) - 0.5
+        c = clamp(c + {GRAIN} * grain, 0.0, 1.0)
+    return linear_srgb_to_oklab(srgb_to_linear_srgb(c)).x
 
 
 def shade(vec2 g) -> vec3:
@@ -602,9 +622,17 @@ def shade(vec2 g) -> vec3:
     return linear_srgb_to_srgb(max(oklab_to_linear_srgb(vec3(0.85 * m, ab)), vec3(0.0)))
 
 
-def sobel(ivec2 at) -> vec3:
-{{SOBEL_BODY}}
-    return shade(g)
+def gradient(ivec2 at, bool averaged) -> vec2:
+    \"\"\"Sobel's gradient, the column (1 2 1) times the row (-1 0 1). Without averaged the column is
+    (0 4 0), the central difference alone, with the same sum, so an edge comes out as strong.\"\"\"
+    vec2 g = vec2(0.0)
+    for j in range_inclusive(-1, 1):
+        for i in range_inclusive(-1, 1):
+            vec2 w = vec2(i * (2 - abs(j)), j * (2 - abs(i)))
+            if not averaged:
+                w = vec2(i * 4 * (1 - abs(j)), j * 4 * (1 - abs(i)))
+            g += light(at + ivec2(i, j)) * w
+    return g
 
 
 def xdog(ivec2 at) -> float:
@@ -629,10 +657,11 @@ def xdog(ivec2 at) -> float:
 def pixel(ivec2 at) -> vec4:
     match method:
         case SOBEL:
-            return vec4(sobel(at), 1.0)
+            return vec4(shade(gradient(at, true)), 1.0)
+        case CENTRAL:
+            return vec4(shade(gradient(at, false)), 1.0)
         case XDOG:
             return vec4(vec3(xdog(at)), 1.0)"""
-SOBEL = SOBEL.replace("{SOBEL_BODY}", SOBEL_BODY)
 
 # --- NumPy ------------------------------------------------------------------------
 HELPERS_NP = '''\
@@ -824,6 +853,7 @@ md(r"""
 |---|---|---|
 | `halo=32` na prvním řádku buňky | kernel smí číst až 32 pixelů za okrajem plátna | 1 |
 | `uniform float own[4]` | matice 2 × 2 jako mřížka políček pod buňkou, čtená po řádcích | 2 |
+| `hint_range(1, 9, 2)` | posuvník od 1 do 9 po krocích 2 | 2 |
 | `kernel`, `image`, `params:`, `dst[pixel] = v` | celý kernel místo funkce `pixel`, s obrázky a parametry | nepovinné |
 | `shared`, `barrier()`, `local_id`, `group_id` | sdílená paměť skupiny vláken, čekání na celou skupinu a čísla vlákna a skupiny | nepovinné |
 
@@ -1083,11 +1113,11 @@ Mínus otočí jádro o 180°: váha $w(1, 0)$ patří sousedovi vlevo. Díky to
 
 Napište konvoluci podle vzorce výše. Poloměr jádra $r$ vrací `reach()`, váhu $w(i, j)$ funkce `weight(i, j)`, už vydělenou součtem všech vah. Soused $f(x - i,\, y - j)$ je `src[at - ivec2(i, j)]`. Nedokončený kernel vrací původní pixel.
 
-Jádro vybírá `preset`. `Own 3 x 3` je vaše jádro z mřížky `own`, jeho levý horní roh, a zbytek se do něj zrcadlí podle os x a y:
+Jádro vybírá `preset`. `Own grid` je vaše jádro 3 × 3 z mřížky `own`, jeho levý horní roh, a zbytek se do něj zrcadlí podle os x a y:
 
 $$\begin{pmatrix} a & b \\ c & d \end{pmatrix} \quad\longrightarrow\quad \begin{pmatrix} a & b & a \\ c & d & c \\ a & b & a \end{pmatrix}$$
 
-Výchozí hodnoty mřížky dají zaostření.
+Výchozí hodnoty mřížky dají zaostření. Jádro 3 × 3 je ale na fotce 1200 × 800 vidět jen zblízka, a `spread` proto rozprostře každou váhu mřížky na čtverec `spread` × `spread` pixelů. S `spread` 1 je to přesně jádro 3 × 3, s výchozí 5 jádro 15 × 15.
 
 <details><summary>💡 Nápověda</summary>
 
@@ -1117,7 +1147,7 @@ Přepínejte `preset`:
 | `Edges 5 x 5` | rozdíl pixelu od průměru okolí, zesílený 25krát, plochy zčernají |
 | `Emboss 5 x 5` | hrany světlé z jedné strany a tmavé z druhé, reliéf |
 
-Do mřížky `Own 3 x 3` zkuste průměr `1 1 / 1 1`, hrany `-1 -1 / -1 8` a rozmazání jen do strany `0 0 / 1 1`. Hotová jádra jsou větší, protože jádro 3 × 3 je na fotce 1200 × 800 slabé.
+Do mřížky `Own grid` zkuste průměr `1 1 / 1 1`, hrany `-1 -1 / -1 8` a rozmazání jen do strany `0 0 / 1 1`, každé se `spread` 5 i 1.
 
 @img(kernel_gallery.png, 900, Výřez fotky po konvoluci s pěti hotovými jádry: kruh, pohyb, zaostření, hrany a reliéf)
 
@@ -1264,6 +1294,10 @@ Ve 2D má světlost dvě derivace, podél řádku a podél sloupce, obě s jádr
 
 $$G_x = \begin{pmatrix} 1 \\ 2 \\ 1 \end{pmatrix} * \begin{pmatrix} -1 & 0 & 1 \end{pmatrix} = \begin{pmatrix} -1 & 0 & 1 \\ -2 & 0 & 2 \\ -1 & 0 & 1 \end{pmatrix} \qquad G_y = G_x^{\mathsf T}$$
 
+Bez průměru by sloupec byl $(0\;\,4\;\,0)$, se stejným součtem vah, a zbyla by jen centrální diference. Na čisté fotce vyjdou hrany skoro stejně. Na fotce se zrnem ale průměr tří řádků zeslabí šum asi o 40 % a hranu, která přes ně vede, nechá stejně silnou:
+
+@img(sobel_smoothing.png, 900, Výřez fotky se zrnem, síla hran bez průměru se sloupcem 0 4 0, kde svítí zrno všude, a Sobelem se sloupcem 1 2 1, kde zrna ubylo a hrany zůstaly)
+
 Dvojice $(g_x, g_y)$ je **gradient**. Jeho délka je síla hrany, jeho směr míří od tmavé strany ke světlé, kolmo na hranu. Pro jeden pixel na šikmé hraně se okolí vynásobí každým jádrem prvek po prvku a sečte:
 
 @img(sobel_window.png, 900, Světlost okolí 3 krát 3 pixelu na šikmé hraně, vynásobená jádrem Gx a jádrem Gy prvek po prvku, součty 1.8 a 1.8 a gradient mířící ke světlému rohu)
@@ -1280,7 +1314,7 @@ Oba součty běží v jednom cyklu. Váha $G_x$ v políčku `(i, j)` je `i * (2 
 
 @img(sobel.png, 640, Gradient na hraně ve výřezu fotky, kolmo na hranu, a barevné kolo směrů, které kernel používá)
 
-`method` přepne pro porovnání na **XDoG** (*eXtended Difference of Gaussians*). Odečte od sebe dvě rozmazání světlosti, úzké a široké, jako nápad „odečíst rozmazanou kopii“ z úvodu, a výsledek měkce převede na černou a bílou. Hrany vyjdou jako souvislé čáry perem místo šedých dvojitých pruhů. Jeho hodnoty jsou pevné, vyladěné na tuhle fotku, a rozebere ho lekce 5.
+`method` přepne na `Central difference`, Sobel bez průměru tří řádků, a `noisy_photo` přidá zrno, na kterém je rozdíl vidět. Pro porovnání přepne `method` i na **XDoG** (*eXtended Difference of Gaussians*). Odečte od sebe dvě rozmazání světlosti, úzké a široké, jako nápad „odečíst rozmazanou kopii“ z úvodu, a výsledek měkce převede na černou a bílou. Hrany vyjdou jako souvislé čáry perem místo šedých dvojitých pruhů. Jeho hodnoty jsou pevné, vyladěné na tuhle fotku, a rozebere ho lekce 5.
 
 <details><summary>📖 Vzorec XDoG</summary>
 
@@ -1493,7 +1527,7 @@ Maska neostrosti ze sekce 5 je také identita minus Laplace, jen ve větším m�
 
 $$\text{blur}(f) \approx f + \frac{\sigma^2}{2}\,\nabla^2 f, \qquad f + a\,(f - \text{blur}(f)) \approx f - a\,\frac{\sigma^2}{2}\,\nabla^2 f$$
 
-Zvolte v úkolu 1 jádro `Own 3 x 3` a zadejte do mřížky Laplaceovo jádro, `0 1 / 1 -4`. Vrstva je skoro celá černá, protože součet vah je 0 a každá plocha zčerná. Svítí jen tmavá strana hran, kde je druhá derivace kladná, a jemná textura. Na světlé straně hran je výsledek záporný a obrazovka ho ukáže jako černou. Nakonec vraťte do mřížky zaostření, `0 -1 / -1 5`.
+Zvolte v úkolu 1 jádro `Own grid` se `spread` 1 a zadejte do mřížky Laplaceovo jádro, `0 1 / 1 -4`. Vrstva je skoro celá černá, protože součet vah je 0 a každá plocha zčerná. Svítí jen tmavá strana hran, kde je druhá derivace kladná, a jemná textura. Na světlé straně hran je výsledek záporný a obrazovka ho ukáže jako černou. Nakonec vraťte do mřížky zaostření, `0 -1 / -1 5`.
 </details>
 """)
 

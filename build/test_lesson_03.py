@@ -70,9 +70,23 @@ def test_the_photo_is_the_canvas_size():
 def test_the_own_grid_starts_as_sharpen_mirrored():
     numbers = re.search(r"own\[4\] = \{([^}]*)\}", nb.CONV)[1]
     assert [float(n) for n in numbers.split(",")] == nb.OWN
-    assert np.array_equal(nb.preset_weights("Own 3 x 3"), [[0, -1, 0], [-1, 5, -1], [0, -1, 0]])
-    assert np.allclose(nb.preset_weights("Own 3 x 3", [1, 1, 1, 1]), np.full((3, 3), 1 / 9))
-    assert "own[(1 - abs(j)) * 2 + (1 - abs(i))]" in nb.CONV
+    assert np.array_equal(nb.preset_weights("Own grid", spread=1), [[0, -1, 0], [-1, 5, -1], [0, -1, 0]])
+    assert np.allclose(nb.preset_weights("Own grid", [1, 1, 1, 1], spread=1), np.full((3, 3), 1 / 9))
+    assert "own[(1 - abs(gj)) * 2 + (1 - abs(gi))] / float(spread * spread)" in nb.CONV
+
+
+def test_the_own_grid_spreads_each_weight_over_a_square():
+    """With spread s the 3 x 3 grid is a 3s x 3s kernel of s x s squares, each square summing to its
+    weight, and the opening spread makes the default sharpen big enough to see on the photo."""
+    assert f"uniform int spread: hint_range(1, 9, 2) = {nb.SPREAD}" in nb.CONV
+    assert "return (3 * spread - 1) / 2" in nb.CONV and "(i + r) / spread - 1" in nb.CONV
+    assert nb.own_reach(9) <= 16 and 2 * nb.own_reach(nb.SPREAD) + 1 == 3 * nb.SPREAD
+    for s in (1, 3, 5, 9):
+        w = nb.preset_weights("Own grid", spread=s)
+        assert w.shape == (3 * s, 3 * s)
+        blocks = w.reshape(3, s, 3, s).sum(axis=(1, 3))
+        assert np.allclose(blocks, nb.preset_weights("Own grid", spread=1)), s
+    assert np.allclose(nb.preset_weights("Own grid", [1, 1, 1, 1], spread=3), np.full((9, 9), 1 / 81))
 
 
 def test_the_presets_are_the_kernels_constants():
@@ -82,7 +96,8 @@ def test_the_presets_are_the_kernels_constants():
         assert w.shape == (2 * r + 1, 2 * r + 1), name
         assert abs(w.sum() - (0.0 if name.startswith("Edges") else 1.0)) < 1e-9, name
         assert r <= 16, name                   # within the 16 pixels Sara reads past the edge unasked
-        assert f"case {name.split()[0].upper()}:\n            return {r}" in nb.CONV, name
+        if name != "Own grid":                 # its reach follows spread, the test above checks it
+            assert f"case {name.split()[0].upper()}:\n            return {r}" in nb.CONV, name
     disc = (nb.preset_weights("Disc 25 x 25") > 0).sum()
     assert f"return 1.0 / {disc}.0" in nb.CONV and "return 1.0 / 225.0" in nb.CONV
     gauss = nb.preset_weights("Gauss 25 x 25")
@@ -224,6 +239,14 @@ def test_sobels_weights_are_the_matrices():
     assert np.array_equal(gy, gx.T)
     assert "vec2(i * (2 - abs(j)), j * (2 - abs(i)))" in nb.SOBEL
     assert "TODO" not in nb.SOBEL
+    # Without the average the column is (0 4 0), the same sum as (1 2 1), so a straight edge is as strong.
+    central = np.array([[i * 4 * (1 - abs(j)) for i in (-1, 0, 1)] for j in (-1, 0, 1)])
+    assert np.array_equal(central, [[0, 0, 0], [-4, 0, 4], [0, 0, 0]])
+    assert np.abs(central).sum() == np.abs(gx).sum()
+    assert "vec2(i * 4 * (1 - abs(j)), j * 4 * (1 - abs(i)))" in nb.SOBEL
+    assert f"c = clamp(c + {nb.GRAIN} * grain, 0.0, 1.0)" in nb.SOBEL and "uniform bool noisy_photo" in nb.SOBEL
+    text = markdown_text().split("## 4. Hrany")[1].split("## 5.")[0]
+    assert "sobel_smoothing.png" in text and r"$(0\;\,4\;\,0)$" in text
 
 
 def test_the_kernels_reach_as_far_as_they_read():
@@ -245,7 +268,7 @@ def test_the_kernels_reach_as_far_as_they_read():
 def test_the_enums_are_matched_by_name():
     presets = [name.split()[0].upper() for name in nb.PRESETS]
     for kernel, names in ((nb.CONV, presets), (nb.GOAL, ["BLUR", "EDGES", "DENOISE"]),
-                          (nb.SHARPEN, ["BLURRED", "DETAIL", "SHARPENED"]), (nb.SOBEL, ["SOBEL", "XDOG"])):
+                          (nb.SHARPEN, ["BLURRED", "DETAIL", "SHARPENED"]), (nb.SOBEL, ["SOBEL", "CENTRAL", "XDOG"])):
         for i, name in enumerate(names):
             assert f"const int {name} = {i}" in kernel
             assert f"case {name}:" in kernel, name          # every choice has its own case
