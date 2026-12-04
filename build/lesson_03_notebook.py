@@ -16,11 +16,13 @@ The lesson fills a whole class. It opens with a brainstorm of how to blur and ho
 to find edges, then goes from the mean of the whole photo to a square around each
 pixel, worked out for one pixel in NumPy and in plain Python, and only mentions the
 rules for what lies past the edge. Separability is explained by the associativity
-of convolution and shown by one kernel run twice from Python, then timed. Sobel is
-worked out for one pixel and then a finished kernel, and sharpening has a section
-of its own with pictures. The NumPy port in section 6 is given, its only task is
-copying it into Krita in class. The bilateral filter in section 7 is the last task,
-and the shared memory and the second derivative are optional.
+of convolution and shown by one kernel, run in its cell along the rows and again
+from Python along the columns, then timed on a canvas and kernel size the lesson
+states. Sobel is worked out for one pixel and then a finished kernel, with a fixed
+XDoG beside it to compare, and sharpening has a section of its own with pictures.
+The NumPy port in section 6 is given, its only task is copying it into Krita in
+class. The bilateral filter in section 7 is a bonus, and the shared memory and the
+second derivative are optional.
 """
 import re
 import textwrap
@@ -350,13 +352,14 @@ def pixel(ivec2 at) -> vec4:
             weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
-# Section 3's two passes are one kernel, run from Python twice: along the rows of the photo, then
-# along the columns of what the first run wrote. Each run reads sRGB and writes sRGB, so the layer
-# between them looks like any other.
+# Section 3's two passes are one kernel: its cell runs it along the rows of the photo, and a Python
+# cell runs it again along the columns of what it wrote. Each run reads sRGB and writes sRGB, so the
+# layer between them looks like any other.
 PASS = """\
+%%gmacs "coffee" -> "Blur X" halo=32
 import linear_srgb_color_space
 
-uniform float sigma = 3.0
+uniform float sigma: hint_range(0.5, 8) = 3.0
 uniform bool along_y = false
 
 
@@ -374,20 +377,21 @@ def pixel(ivec2 at) -> vec4:
         weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
-PASSES = f'''\
-# Gauss in two passes: the kernel below runs along the rows of the photo, then along the columns of what it wrote.
-PASS = """
-{PASS}
-"""
-
-sigma = 3.0                                  # the same as the slider of Gauss 2D
-for read, write, along_y in (("coffee", "Blur X", False), ("Blur X", "Blur Y", True)):
-    doc.kernel({{"source": PASS, "name": "pixels", "layer": read, "into": write, "halo": 32,
-                "params": {{"sigma": sigma, "along_y": along_y}}}})
-doc.layer("Blur Y").show()'''
+SECOND_PASS = """\
+# The second pass: the kernel that wrote Blur X, again, along the columns of Blur X.
+# Run it again after moving sigma above.
+first = doc.kernels["Blur X"]
+doc.kernel(dict(first, layer="Blur X", into="Blur Y", params=dict(first["params"], along_y=True)))
+doc.layer("Blur Y").show()"""
 
 BENCH = """\
-# Both ways at the sigma they last ran with. Try sigma 8 in Gauss 2D and above: the radius grows from 9 to 24.
+# Both ways on the whole canvas, at the sigma each kernel last ran with, 3 until its slider moves.
+sigma = doc.kernels["Gauss 2D"]["params"].get("sigma", 3.0)
+side = 2 * int(np.ceil(3 * sigma)) + 1
+print(f"canvas {pixels.shape[1]} x {pixels.shape[0]}, sigma {sigma:g}, kernel {side} x {side}")
+print(f"neighbours read a pixel: one pass {side * side}, two passes 2 x {side} = {2 * side}")
+if doc.kernels["Blur X"]["params"].get("sigma", 3.0) != sigma:
+    print("Blur X ran with another sigma, set the same in both kernels")
 two_d = sara.bench("Gauss 2D", runs=10)
 rows = sara.bench("Blur X", runs=10)
 columns = sara.bench("Blur Y", runs=10)
@@ -561,13 +565,28 @@ SOBEL_BODY = """\
         for i in range_inclusive(-1, 1):
             g += light(at + ivec2(i, j)) * vec2(i * (2 - abs(j)), j * (2 - abs(i)))"""
 
+# XDoG beside Sobel, only to compare: the values are fixed, tuned by eye on the photo for clean lines
+# with few specks. Lesson 5 takes XDoG apart.
+XDOG_SIGMA, XDOG_K, XDOG_P, XDOG_EPSILON, XDOG_PHI = 1.2, 1.6, 40.0, 0.1, 30.0
+
 SOBEL = f"""\
 %%gmacs "coffee" -> "Sobel"
 import linear_srgb_color_space
 import oklab_color_space
 
+uniform int method: hint_enum("Sobel", "XDoG") = 0
 uniform float gain: hint_range(0.25, 8) = 2.0
 uniform bool direction = false
+
+const int SOBEL = 0
+const int XDOG = 1
+# XDoG's fixed values: the narrow blur's sigma, the wide one's k sigma, how much their difference
+# sharpens, the lightness below which ink starts and how fast it darkens.
+const float XDOG_SIGMA = {XDOG_SIGMA}
+const float XDOG_K = {XDOG_K}
+const float XDOG_P = {XDOG_P}
+const float XDOG_EPSILON = {XDOG_EPSILON}
+const float XDOG_PHI = {XDOG_PHI}
 
 
 def light(ivec2 p) -> float:
@@ -583,9 +602,37 @@ def shade(vec2 g) -> vec3:
     return linear_srgb_to_srgb(max(oklab_to_linear_srgb(vec3(0.85 * m, ab)), vec3(0.0)))
 
 
+def sobel(ivec2 at) -> vec3:
+{{SOBEL_BODY}}
+    return shade(g)
+
+
+def xdog(ivec2 at) -> float:
+    \"\"\"Ink on paper: the lightness blurred narrow and wide, sharpened by their difference, white
+    from XDOG_EPSILON up and a soft tanh step to black below it.\"\"\"
+    int r = int(ceil(3.0 * XDOG_K * XDOG_SIGMA))
+    vec2 blurred = vec2(0.0)            # the narrow blur and the wide one
+    vec2 weight = vec2(0.0)
+    for j in range_inclusive(-r, r):
+        for i in range_inclusive(-r, r):
+            float d = float(i * i + j * j)
+            vec2 k = exp(-d / (2.0 * XDOG_SIGMA * XDOG_SIGMA * vec2(1.0, XDOG_K * XDOG_K)))
+            blurred += k * light(at + ivec2(i, j))
+            weight += k
+    blurred /= weight
+    float s = (1.0 + XDOG_P) * blurred.x - XDOG_P * blurred.y
+    if s >= XDOG_EPSILON:
+        return 1.0
+    return 1.0 + tanh(XDOG_PHI * (s - XDOG_EPSILON))
+
+
 def pixel(ivec2 at) -> vec4:
-{SOBEL_BODY}
-    return vec4(shade(g), 1.0)"""
+    match method:
+        case SOBEL:
+            return vec4(sobel(at), 1.0)
+        case XDOG:
+            return vec4(vec3(xdog(at)), 1.0)"""
+SOBEL = SOBEL.replace("{SOBEL_BODY}", SOBEL_BODY)
 
 # --- NumPy ------------------------------------------------------------------------
 HELPERS_NP = '''\
@@ -785,7 +832,7 @@ md(r"""
 | Volání | Co dělá | Sekce |
 |---|---|---|
 | `a.ravel()`, `u @ v` | pole jako jeden dlouhý vektor a skalární součin dvou vektorů | 1 |
-| `doc.kernel({...})` | spustí kernel z textu v Pythonu, jako buňka `%%gmacs` bez posuvníků | 3 |
+| `doc.kernels["Blur X"]`, `doc.kernel(...)` | kernel, který naposledy zapsal vrstvu, a jeho nové spuštění s jinými vrstvami nebo hodnotami | 3 |
 | `np.pad(a, šířky, mode=...)` | pole rozšířené o okraje podle pravidla, `"edge"`, `"symmetric"`, `"wrap"` nebo `"constant"` | 6 |
 | `a[:, i:i + w]` | výřez pole, pohled na stejná data bez kopie | 6 |
 
@@ -938,7 +985,7 @@ Funguje, je to medián. Prostřední hodnota z okolí hrany drží a zrno vyhlad
 
 <details><summary>Míchat jen sousedy podobné barvy</summary>
 
-Přesně tak. Soused za hranou má jinou barvu, a dostane proto malou váhu. To je bilaterální filtr, sekce 7, a takhle počítá `Denoise` v cíli.
+Přesně tak. Soused za hranou má jinou barvu, a dostane proto malou váhu. To je bilaterální filtr, bonusová sekce 7, a takhle počítá `Denoise` v cíli.
 
 @img(idea_similar.png, 520, Zašuměný výřez a průměr jen sousedů podobné barvy: zrno zmizelo, okraj hrnku zůstal ostrý)
 
@@ -1173,10 +1220,20 @@ Je to součet součinů a ten jde sčítat v libovolném pořadí (posuny $\math
 $$\bigl((f * a) * b\bigr)(\mathbf{x}) = \sum_{\mathbf{v}} b(\mathbf{v}) \sum_{\mathbf{u}} a(\mathbf{u})\, f(\mathbf{x} - \mathbf{u} - \mathbf{v}) = \sum_{\mathbf{t}} \underbrace{\Bigl(\sum_{\mathbf{u} + \mathbf{v} = \mathbf{t}} a(\mathbf{u})\, b(\mathbf{v})\Bigr)}_{(a * b)(\mathbf{t})} f(\mathbf{x} - \mathbf{t}) = \bigl(f * (a * b)\bigr)(\mathbf{x})$$
 </details>
 
-Buňka spustí jeden kernel dvakrát: po řádcích na fotku do vrstvy `Blur X` a po sloupcích na `Blur X` do `Blur Y`. `Blur Y` vypadá stejně jako `Gauss 2D`.
+První průchod rozmaže každý řádek fotky do vrstvy `Blur X`. S `along_y` by rozmazal sloupce.
 """)
 
-code(PASSES)
+code(PASS)
+
+md(r"""
+Druhý průchod je tentýž kernel s `along_y` na vrstvě `Blur X`. Buňka ho spustí znovu z Pythonu do `Blur Y`, se stejnou `sigma`. `Blur Y` vypadá stejně jako `Gauss 2D`.
+""")
+
+code(SECOND_PASS)
+
+md(r"""
+Měříme na celém plátně 1200 × 800, skoro milion pixelů. Se `sigma` 3 je poloměr 9, jeden průchod tedy čte jádro 19 × 19, 361 sousedů na pixel, a dva průchody 2 × 19, tedy 38. Buňka vypíše tahle čísla pro `sigma`, se kterou kernely naposledy běžely. Zkuste i `sigma` 8 v `Gauss 2D` i v `Blur X`, s druhým průchodem spuštěným znovu: poloměr je pak 24.
+""")
 
 code(BENCH)
 
@@ -1222,6 +1279,17 @@ $$g_x = \sum_{j=-1}^{1} \sum_{i=-1}^{1} G_x(i, j)\, L(x + i, y + j), \qquad g_y 
 Oba součty běží v jednom cyklu. Váha $G_x$ v políčku `(i, j)` je `i * (2 - abs(j))`, váha $G_y$ totéž s prohozenými `i` a `j`. `gain` zesílí hrany, `direction` je obarví podle směru:
 
 @img(sobel.png, 640, Gradient na hraně ve výřezu fotky, kolmo na hranu, a barevné kolo směrů, které kernel používá)
+
+`method` přepne pro porovnání na **XDoG** (*eXtended Difference of Gaussians*). Odečte od sebe dvě rozmazání světlosti, úzké a široké, jako nápad „odečíst rozmazanou kopii“ z úvodu, a výsledek měkce převede na černou a bílou. Hrany vyjdou jako souvislé čáry perem místo šedých dvojitých pruhů. Jeho hodnoty jsou pevné, vyladěné na tuhle fotku, a rozebere ho lekce 5.
+
+<details><summary>📖 Vzorec XDoG</summary>
+
+$G_\sigma * L$ je světlost rozmazaná Gaussem se šířkou $\sigma$:
+
+$$S = (1 + p)\,(G_\sigma * L) - p\,(G_{k\sigma} * L), \qquad T = \begin{cases} 1 & \text{pro } S \ge \varepsilon \\ 1 + \tanh\bigl(\varphi\,(S - \varepsilon)\bigr) & \text{pro } S < \varepsilon \end{cases}$$
+
+Na ploše jsou obě rozmazání stejná a $S = L$. Na tmavé straně hrany přimíchá široké rozmazání víc světla než úzké, jejich rozdíl $p$krát zesílený stáhne $S$ pod $\varepsilon$ a $T$ zčerná. Kernel má $\sigma = """ + f"{XDOG_SIGMA:g}" + r"""$, $k = """ + f"{XDOG_K:g}" + r"""$, $p = """ + f"{XDOG_P:g}" + r"""$, $\varepsilon = """ + f"{XDOG_EPSILON:g}" + r"""$ a $\varphi = """ + f"{XDOG_PHI:g}" + r"""$.
+</details>
 """)
 
 code(SOBEL)
@@ -1320,7 +1388,7 @@ Průhledné pixely mají nějakou barvu, obvykle černou, a rozmazání ji přim
 
 # --- 7. Bilateral ----------------------------------------------------------------------
 md(r"""
-## 7. Rozmazání, které nechá hrany
+## 7. Rozmazání, které nechá hrany (bonus)
 
 Gauss vyhladí šum a drobnou texturu, ale stejně rozmaže i hrany, třeba okraj hrnku. Soused za hranou má jinou barvu než pixel uprostřed, dáme mu proto malou váhu. **Bilaterální filtr** (*bilateral filter*) násobí Gaussovu váhu podle vzdálenosti druhou Gaussovou vahou podle rozdílu barev $\mathbf{c}$ v OKLabu a výsledek jako u Gausse dělí součtem vah:
 
@@ -1334,7 +1402,7 @@ Na fotce, pro pixel na okraji hrnku:
 
 @img(bilateral.png, 900, Okolí pixelu na okraji hrnku, váha podle vzdálenosti, váha podle barvy a jejich součin, který za hranou skoro mizí)
 
-### 🎯 Úkol 3: bilaterální filtr
+### 🎯 Bonus: bilaterální filtr
 
 Doplňte barevnou váhu, druhý činitel vzorce výše. Funkce `lab(p)` vrátí barvu pixelu `p` v OKLabu, `centre` je barva pixelu uprostřed a `sigma_c` je $\sigma_c$. Nedokončený kernel je Gauss 2D.
 
@@ -1441,7 +1509,7 @@ md(r"""
 - Sobelův operátor odhadne gradient světlosti. Jeho délka je síla hrany, směr míří kolmo na hranu.
 - Zaostření přičte detail, rozdíl fotky a její rozmazané kopie. Na hranách vzniknou světlý a tmavý lem, které oko čte jako ostrost.
 - NumPy počítá konvoluci jako vážený součet posunutých výřezů celého pole, s okrajem podle zvoleného pravidla.
-- Bilaterální filtr váží souseda i podle rozdílu barev a hrany nerozmaže. Jádro se mění od pixelu k pixelu, a dva průchody proto nejdou.
+- Bilaterální filtr (bonus) váží souseda i podle rozdílu barev a hrany nerozmaže. Jádro se mění od pixelu k pixelu, a dva průchody proto nejdou.
 - Co bude dál: konvoluce v obraze je násobení ve spektru. To vysvětlí lekce 4.
 
 <details><summary>📖 Co jsme vynechali</summary>

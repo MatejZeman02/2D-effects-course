@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib
+import matplotlib.ticker
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, Rectangle
@@ -205,24 +206,25 @@ def separable():
     r = np.arange(1, 71)
     plot.plot(r, (2 * r + 1) ** 2, color=GREY, lw=2.2, label="jeden průchod, $(2r + 1)^2$")
     plot.plot(r, 2 * (2 * r + 1), color=ORANGE, lw=2.2, label="dva průchody, $2(2r + 1)$")
-    top = (2 * r[-1] + 1) ** 2
     for name, rows in RESOLUTIONS:
         reach = int(np.ceil(3 * BLUR_PER_ROW * rows))
         one, two = (2 * reach + 1) ** 2, 2 * (2 * reach + 1)
         plot.axvline(reach, color="#bbbbbb", lw=1, ls="--", zorder=0)
-        plot.text(reach, top * 1.04, f"{name}\n$r = {reach}$", ha="center", va="bottom", fontsize=10.5,
-                  fontweight="bold")
+        plot.text(reach, 1.02, f"{name}\n$r = {reach}$", ha="center", va="bottom", fontsize=10.5,
+                  fontweight="bold", transform=plot.get_xaxis_transform())
         plot.plot([reach], [one], "o", color=GREY, ms=6)
         plot.plot([reach], [two], "o", color=ORANGE, ms=6)
-        plot.annotate(f"{one}", (reach, one), xytext=(-7, 2), textcoords="offset points", ha="right",
+        plot.annotate(f"{one}", (reach, one), xytext=(-7, 4), textcoords="offset points", ha="right",
                       va="bottom", fontsize=10, color=GREY)
-        plot.annotate(f"{two}", (reach, two), xytext=(7, 5), textcoords="offset points", ha="left",
-                      va="bottom", fontsize=10, color=ORANGE)
-    plot.set_ylim(0, top * 1.02)
+        plot.annotate(f"{two}", (reach, two), xytext=(7, -4), textcoords="offset points", ha="left",
+                      va="top", fontsize=10, color=ORANGE)
+    plot.set_yscale("log")
+    plot.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    plot.set_ylim(3, 60000)
     plot.set_xlim(0, r[-1])
     plot.set_xlabel("poloměr $r$ (pixely)", fontsize=11)
-    plot.set_ylabel("sousedů na pixel", fontsize=11)
-    plot.legend(frameon=False, fontsize=10, loc="upper left", bbox_to_anchor=(0.0, 0.93))
+    plot.set_ylabel("sousedů na pixel (logaritmická osa)", fontsize=11)
+    plot.legend(frameon=False, fontsize=10, loc="upper left")
     plot.text(0.0, -0.2, f"stejné rozmazání na každém obrázku, $\\sigma$ = {100 * BLUR_PER_ROW:g} % výšky obrázku",
               transform=plot.transAxes, fontsize=10, color=GREY)
     for s in ("top", "right"):

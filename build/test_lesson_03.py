@@ -6,9 +6,9 @@ The kernels need Sara and are not run here. What runs is the NumPy half: the
 helpers cell, the given cells unfinished and the solutions, on the lesson's
 photo, with PARAMS read by the Krita template's own parser. The kernels'
 arithmetic is redone in NumPy where a test needs it: the 2D Gaussian with its
-edges clamped, the two passes of one kernel and Sobel's weights.
-Sobel is a finished kernel, the lesson's tasks are the convolution, the Krita copy and
-the bilateral filter, and the lesson fills a whole class. The goal is one fast kernel
+edges clamped, the two passes of one kernel, Sobel's weights and XDoG beside it.
+Sobel is a finished kernel, the lesson's tasks are the convolution and the Krita copy,
+the bilateral filter is a bonus, and the lesson fills a whole class. The goal is one fast kernel
 with the three effects of the brainstorm, not the NumPy filter.
 """
 import contextlib
@@ -98,7 +98,7 @@ def test_every_layer_is_made_before_it_is_read():
         reads = re.findall(r'^%%gmacs "([^"]+)"', first)
         reads += re.findall(r'(?:doc\.layer|sara\.check|sara\.bench)\("([^"]+)"', cell)
         reads += re.findall(r'source="([^"]+)"', cell)
-        made |= set(re.findall(r'\("[^"]+", "([^"]+)", (?:True|False)\)', cell))     # the two passes, which the same cell shows
+        made |= set(re.findall(r'into="([^"]+)"', cell))     # the second pass, which the same cell shows
         for name in reads:
             assert name in made, f"{name} is read before any cell makes it"
         made |= set(re.findall(r'import_image\("imgs/3/([^"]+)\.png"\)', cell))
@@ -177,9 +177,33 @@ def test_the_two_passes_are_the_2d_kernel(photo, solved):
     flat = sum(w[dy, dx] * p[dy:dy + 90, dx:dx + 120] for dy in range(2 * r + 1) for dx in range(2 * r + 1))
     assert np.abs(two - to_srgb(flat / w.sum())).max() < 1e-9
     assert "src[at + i * step]" in nb.PASS and "if along_y:" in nb.PASS
-    assert 'PASS = """' in nb.PASSES and '"halo": 32' in nb.PASSES
-    assert nb.PASSES.count("doc.kernel(") == 1                     # one kernel, run twice
-    assert 'sigma = 3.0' in nb.PASSES and 'sigma: hint_range(0.5, 8) = 3.0' in nb.GAUSS_2D
+    assert nb.PASS.splitlines()[0] == '%%gmacs "coffee" -> "Blur X" halo=32'
+    assert 'first = doc.kernels["Blur X"]' in nb.SECOND_PASS and "along_y=True" in nb.SECOND_PASS
+    assert 'into="Blur Y"' in nb.SECOND_PASS and "%%gmacs" not in nb.SECOND_PASS   # the same kernel, rerun
+    assert 'sigma: hint_range(0.5, 8) = 3.0' in nb.PASS and 'sigma: hint_range(0.5, 8) = 3.0' in nb.GAUSS_2D
+
+
+def test_the_bench_says_what_it_measures():
+    """The class learns the canvas and the kernel size of the timing, in the text and from the cell."""
+    side = 2 * int(np.ceil(3 * nb.SIGMA)) + 1
+    before = markdown_text().split("## 4. Hrany")[0].split("### Oddělitelnost")[1]
+    assert f"{W} × {H}" in before and f"{side} × {side}, {side * side} sousedů" in before
+    assert f"2 × {side}, tedy {2 * side}" in before
+    assert "pixels.shape" in nb.BENCH and 'doc.kernels["Gauss 2D"]["params"].get("sigma", 3.0)' in nb.BENCH
+    assert f'.get("sigma", {nb.SIGMA})' in nb.BENCH and f"= {nb.SIGMA}" in nb.GAUSS_2D
+
+
+def test_xdog_is_beside_sobel_with_fixed_values(photo):
+    """The Sobel cell's XDoG has its values as constants, reads within Sara's 16 pixels and is
+    lesson 5's formula."""
+    for name in ("SIGMA", "K", "P", "EPSILON", "PHI"):
+        value = getattr(nb, f"XDOG_{name}")
+        assert f"const float XDOG_{name} = {value}" in nb.SOBEL, name
+        assert f"uniform float {name.lower()}" not in nb.SOBEL, name
+    assert int(np.ceil(3 * nb.XDOG_K * nb.XDOG_SIGMA)) <= 16
+    assert "(1.0 + XDOG_P) * blurred.x - XDOG_P * blurred.y" in nb.SOBEL
+    assert "1.0 + tanh(XDOG_PHI * (s - XDOG_EPSILON))" in nb.SOBEL
+    assert "S = (1 + p)" in markdown_text().split("## 5. Zaostření")[0]
 
 
 def test_the_edge_rules_are_only_mentioned():
@@ -221,7 +245,7 @@ def test_the_kernels_reach_as_far_as_they_read():
 def test_the_enums_are_matched_by_name():
     presets = [name.split()[0].upper() for name in nb.PRESETS]
     for kernel, names in ((nb.CONV, presets), (nb.GOAL, ["BLUR", "EDGES", "DENOISE"]),
-                          (nb.SHARPEN, ["BLURRED", "DETAIL", "SHARPENED"])):
+                          (nb.SHARPEN, ["BLURRED", "DETAIL", "SHARPENED"]), (nb.SOBEL, ["SOBEL", "XDOG"])):
         for i, name in enumerate(names):
             assert f"const int {name} = {i}" in kernel
             assert f"case {name}:" in kernel, name          # every choice has its own case
@@ -288,7 +312,8 @@ def test_the_krita_port_is_given_and_one_task_copies_it():
     cells = code_cells()
     assert not [c for c in cells if "TODO" in c and "def apply" in c]
     text = markdown_text()
-    assert text.count("### 🎯 Úkol") == 3 and "Bonus:" not in text and "Doma" not in text
+    assert text.count("### 🎯 Úkol") == 2 and text.count("### 🎯 Bonus: bilaterální filtr") == 1
+    assert "Doma" not in text
     assert "## 6. Do Krity" in text and "Úkol 2: filtr v Kritě" in text
     assert "TITLE = \"Blur and sharpen\"" in text
     assert "def apply" in nb.SOLUTION_APPLY and "def blur" in nb.SOLUTION_BLUR_NP
@@ -312,15 +337,15 @@ def test_every_task_is_preceded_by_its_formula():
 def test_the_tasks_come_in_order_and_sobel_is_not_one():
     text = markdown_text()
     heads = re.findall(r"^### 🎯 (.*?):", text, flags=re.M)
-    assert heads == ["Úkol 1", "Úkol 2", "Úkol 3"]
+    assert heads == ["Úkol 1", "Úkol 2", "Bonus"]
     sections = re.findall(r"^## (.*)$", text, flags=re.M)
     assert sections == ["Cíl lekce", "Jak byste to udělali?", "1. Rozmazání", "2. Konvoluce",
                         "3. Gauss ve dvou průchodech", "4. Hrany", "5. Zaostření", "6. Do Krity",
-                        "7. Rozmazání, které nechá hrany", "Nepovinné: sdílená paměť a druhá derivace", "Shrnutí"]
-    assert "Úkol 4" not in text and not hasattr(nb, "SOLUTION_SOBEL") and not hasattr(nb, "BLUR_X")
+                        "7. Rozmazání, které nechá hrany (bonus)", "Nepovinné: sdílená paměť a druhá derivace", "Shrnutí"]
+    assert "Úkol 3" not in text and not hasattr(nb, "SOLUTION_SOBEL") and not hasattr(nb, "BLUR_X")
     cells = code_cells()
-    passes = cells.index(nb.PASSES)
-    assert cells[passes + 1] == nb.BENCH                                  # run once, then timed
+    first = cells.index(nb.PASS)
+    assert cells[first + 1:first + 3] == [nb.SECOND_PASS, nb.BENCH]     # one kernel, rerun, then timed
     separability = text.split("### Oddělitelnost")[1].split("## 4. Hrany")[0]
     assert "🎯" not in separability
     assert "lekce 4" in text.split("## Shrnutí")[1]
