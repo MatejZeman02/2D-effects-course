@@ -22,7 +22,9 @@ states. Sobel is worked out for one pixel and then a finished kernel, with a fix
 XDoG beside it to compare, and sharpening has a section of its own with pictures.
 The NumPy port in section 6 is given, its only task is copying it into Krita in
 class. The bilateral filter in section 7 is a bonus, and the shared memory and the
-second derivative are optional.
+second derivative are optional. A collapsed recap of the maths the lesson leans on
+opens it, and a bonus at the end shows what the gradient is good for, with the
+pictures of lesson_03_gradients.py.
 """
 import re
 import textwrap
@@ -878,6 +880,49 @@ md(r"""
 """)
 
 md(r"""
+<details><summary>📐 Opakování matematiky, kterou lekce používá</summary>
+
+**Lineární algebra.** Sloupcový vektor $\mathbf{u}$ a řádkový vektor $\mathbf{v}^\top$ dají podle pořadí číslo, nebo matici:
+
+$$\mathbf{v}^\top \mathbf{u} = \sum_k v_k u_k, \qquad \mathbf{u}\,\mathbf{v}^\top = \begin{pmatrix} u_1 v_1 & u_1 v_2 & u_1 v_3 \\ u_2 v_1 & u_2 v_2 & u_2 v_3 \\ u_3 v_1 & u_3 v_2 & u_3 v_3 \end{pmatrix}$$
+
+Řádek krát sloupec je **skalární součin**, jedno číslo. Tak vznikne každý pixel konvoluce, okno a váhy jsou dva vektory o devíti číslech (sekce 1). Sloupec krát řádek je **vnější součin**, matice všech součinů. Tak vznikne Gaussovo jádro 2D ze sloupce a řádku (sekce 3).
+
+**Hodnost** matice je největší počet jejích lineárně nezávislých řádků, a stejně tolik má i nezávislých sloupců. Vnější součin $\mathbf{u}\,\mathbf{v}^\top$ má hodnost 1, protože každý jeho řádek je násobek $\mathbf{v}^\top$. Jádro s hodností 1 je tedy právě oddělitelné jádro, které jde spočítat ve dvou průchodech: Gauss, průměr čtverce i Sobel. Průměr kruhu má hodnost vyšší. Jádro s hodností $k$ je součet $k$ oddělitelných jader (rozklad SVD) a stačí na něj $k$ dvojic průchodů.
+
+**Pravděpodobnost a statistika.** Gaussovo (normální) rozdělení se střední hodnotou 0 a směrodatnou odchylkou $\sigma$ má hustotu
+
+$$p(x) = \frac{1}{\sigma\sqrt{2\pi}}\, e^{-\frac{x^2}{2\sigma^2}}, \qquad \int_{-\infty}^{\infty} p(x)\, \mathrm{d}x = 1$$
+
+Zlomek před exponenciálou zajistí, že plocha pod křivkou, celková pravděpodobnost, je 1. Kernel místo něj dělí součtem vah, protože sčítá jen celé pixely do vzdálenosti $3\sigma$. Mezi $-\sigma$ a $\sigma$ leží asi 68 % plochy, do $2\sigma$ 95 % a do $3\sigma$ 99.7 %, a proto kernel dál nesčítá (sekce 3).
+
+Funkce $e^{-x^2}$ nemá primitivní funkci, kterou by šlo zapsat elementárními funkcemi. Integrál přes celou přímku se spočítá přes svou druhou mocninu, integrál dvourozměrného Gausse. Ten je kulatý, a v polárních souřadnicích proto vyjde snadno:
+
+$$\Bigl(\int_{-\infty}^{\infty} e^{-x^2}\, \mathrm{d}x\Bigr)^2 = \iint e^{-(x^2 + y^2)}\, \mathrm{d}x\, \mathrm{d}y = \int_0^{2\pi}\!\! \int_0^\infty e^{-r^2}\, r\, \mathrm{d}r\, \mathrm{d}\varphi = \pi$$
+
+Je to tatáž vlastnost, kterou využívá sekce 3: dvourozměrný Gauss je součin sloupce a řádku, a přitom je kulatý.
+
+**Centrální limitní věta** říká, že součet mnoha nezávislých náhodných veličin má přibližně Gaussovo rozdělení, ať mají veličiny rozdělení jakékoli s konečným rozptylem. Hustota součtu dvou nezávislých veličin je konvoluce jejich hustot a rozptyly se sčítají. Průměr opakovaný v sekci 3 je proto součet rovnoměrně rozdělených posunů a blíží se Gaussovi.
+
+**Analýza.** Derivace je limita podílu rozdílů:
+
+$$f'(x) = \lim_{h \to 0} \frac{f(x + h) - f(x)}{h}$$
+
+Obrázek má jen pixely, nejmenší krok je proto $h = 1$ a derivace je rozdíl sousedů (sekce 4).
+
+**Gradient** funkce dvou proměnných je vektor jejích parciálních derivací, $\nabla f = (\partial f / \partial x,\ \partial f / \partial y)$. Míří tam, kde funkce roste nejrychleji, a jeho délka je ta rychlost. Na hraně je dlouhý a míří přes ni kolmo (sekce 4).
+
+**Druhá derivace** říká, jak se mění sklon. Kladná je tam, kde je funkce prohnutá nahoru jako údolí, záporná na kopci. Na hraně je sklon největší a druhá derivace tam prochází nulou. Součet druhých derivací podle $x$ a podle $y$ je **Laplaceův operátor** $\nabla^2 f = f_{xx} + f_{yy}$.
+
+**Taylorův polynom** přibližuje funkci kolem bodu jejími derivacemi:
+
+$$f(x + h) = f(x) + h\, f'(x) + \frac{h^2}{2}\, f''(x) + \frac{h^3}{6}\, f'''(x) + \dots$$
+
+Z něj vycházejí jádra derivací. Když od rozvoje $f(x + 1)$ odečtete rozvoj $f(x - 1)$, zmizí sudé členy a zbude centrální diference $f'(x) \approx \frac{1}{2}\bigl(f(x + 1) - f(x - 1)\bigr)$ s chybou až ve třetí derivaci. Když je sečtete, zmizí liché a zbude jádro druhé derivace $(1\;\,{-2}\;\,1)$. Taylor vysvětlí i zaostření: rozmazání je přibližně $f + \frac{\sigma^2}{2}\nabla^2 f$, a odečtení rozmazané kopie proto odečte Laplace. Podrobně to ukazuje druhá derivace v nepovinné sekci na konci lekce.
+</details>
+""")
+
+md(r"""
 ## Cíl lekce
 
 Cíl je jeden hotový kernel, rychlejší než kód z lekce, aby se posuvníky hýbaly plynule. `effect` vybírá efekt. `blur_size` říká, jak daleko rozmazání sahá, u `Blur` i `Denoise`. `tolerance` u `Denoise` říká, jak moc se smí barva souseda lišit, aby se ještě přimíchal. `noisy_photo` přidá do fotky zrno, na kterém je vidět, co `Denoise` umí.
@@ -1571,6 +1616,49 @@ Zvolte v úkolu 2 jádro `Own grid` se `spread` 1 a zadejte do mřížky Laplace
 </details>
 """)
 
+
+# --- Bonus: what the gradient is good for --------------------------------------------
+md(r"""
+## Bonus: k čemu se hodí gradient
+
+Gradient ze sekce 4 neslouží jen k hledání hran. Oko vnímá hlavně rozdíly mezi sousedy, ne absolutní jas, a mnoho úprav obrazu proto nemění pixely, ale jejich gradienty. Upraví pole gradientů $\mathbf{G}$ a obrázek $u$ z něj zase poskládá. Poskládat znamená najít obrázek, jehož gradient je poli co nejblíž, a to vede na **Poissonovu rovnici**:
+
+$$\nabla^2 u = \nabla \cdot \mathbf{G}$$
+
+Vlevo je Laplace z nepovinné sekce, vpravo divergence pole, $\partial G_x / \partial x + \partial G_y / \partial y$. Rovnice má jednu neznámou za každý pixel. Řeší se iteračně, na GPU třeba Jacobiho metodou, nebo přes Fourierovu transformaci, ve které je konvoluce s Laplaceovým jádrem jen násobení (lekce 4). Obrázky v této sekci počítá v NumPy skript `build/lesson_03_gradients.py`.
+
+### Hrany v každém měřítku: Laplaceova pyramida
+
+Obrázek minus jeho rozmazaná a zmenšená kopie, zase zvětšená, nechá jen detaily mezi dvěma velikostmi, jako Laplace rozmazaného obrázku (LoG) z nepovinné sekce. Totéž na zmenšeném obrázku dá další, hrubší patro. **Laplaceova pyramida** tak rozloží fotku na hrany po oktávách: v prvním patře zrno dřeva, v posledních obrys hrnku. Sečtená patra dají přesně původní fotku, a úprava po patrech proto nic neztratí. Zesílené jedno patro zvýrazní detail jedné velikosti. Dva obrázky spojené po patrech, každé s maskou rozmazanou na jeho měřítko, na sebe navážou bez švu.
+
+@img(gradient_pyramid.png, 900, Laplaceova pyramida fotky kávy, čtyři patra hran od jemného zrna dřeva po obrys hrnku a malý rozmazaný zbytek)
+
+### Pole směrů
+
+Hrana vede kolmo na gradient. Směry kolmé na gradient, zprůměrované strukturním tenzorem z lekce 5, dají plynulé **pole směrů** (*vector flow field*), které obtéká obrysy. Šum rozmazaný podél pole (*line integral convolution*) ukáže jeho proudnice. Malířské filtry kladou tahy štětce podél něj a lekce 5 podél něj táhne čáry XDoG.
+
+@img(gradient_flow.jpg, 900, Fotka kávy s krátkými čarami ve směru hran, šum rozmazaný podél toku, který obtéká hrnek a podšálek, a fotka s tahy podél toku)
+
+### Převod do šedé
+
+Monetův obraz *Impression, soleil levant* (1872) dal jméno impresionismu. Oranžové slunce v něm svítí, ale má skoro stejnou světlost jako modrošedá obloha kolem, a ve světlosti L proto skoro zmizí. Převod přes gradienty bere v každém kroku mezi sousedy rozdíl světlostí. Když se ale víc mění barva, vezme velikost barevného rozdílu v OKLabu, kladnou směrem k teplým barvám. Pole pak poskládá Poissonovou rovnicí. Slunce zůstane světlé a celkový jas obrazu se nezmění.
+
+@img(gradient_grey.jpg, 900, Výřez Monetova obrazu Impression soleil levant se sluncem, jeho světlost L, ve které slunce skoro zmizí, a šedá z gradientů barvy, ve které slunce svítí)
+
+### Spojení dvou obrázků
+
+Výřez vložený do jiného obrázku má okraj, na kterém barvy skočí. **Poissonovo vkládání** (*Poisson image editing*) zachová uvnitř masky gradienty výřezu a na jejím okraji vezme barvy cílového obrázku. Šálek tak převezme barvy Monetovy vody a skok zmizí. Když se v každém kroku vezme silnější gradient z obou obrázků, prosvítají šálkem i tahy štětce. Na stejném principu stojí retušovací štětec ve Photoshopu (*Healing Brush*).
+
+@img(gradient_blend.jpg, 900, Šálek kávy vložený do vody Monetova obrazu: jako výřez s ostrým okrajem, Poissonovým vkládáním s barvami obrazu a se silnějším gradientem, kdy šálkem prosvítají tahy štětce)
+
+### HDR ze dvou expozic
+
+Podexponovaná fotka má kresbu ve světlech, přeexponovaná ve stínech. Pole, které v každém kroku vezme gradient té fotky, ve které se světlost mění víc, má kresbu všude. Poskládané dá obrázek, ve kterém je vidět kupole i okna domů, i když se jasy scény nevejdou ani do jedné z expozic. Tone mapping v gradientní doméně (Fattal a kol., 2002) podobně zmenšuje velké gradienty jedné fotky HDR, aby se vešla na obrazovku.
+
+@img(gradient_hdr.jpg, 900, Noční náměstí v St. Louis s obloukem a kupolí: podexponovaná fotka s kresbou jen v kupoli, přeexponovaná s kresbou jen ve stínech a jejich spojení přes silnější gradient s kresbou všude)
+""")
+
+
 # --- Summary ------------------------------------------------------------------
 md(r"""
 ## Shrnutí
@@ -1584,12 +1672,13 @@ md(r"""
 - Zaostření přičte detail, rozdíl fotky a její rozmazané kopie. Na hranách vzniknou světlý a tmavý lem, které oko čte jako ostrost.
 - NumPy počítá konvoluci jako vážený součet posunutých výřezů celého pole, s okrajem podle zvoleného pravidla.
 - Bilaterální filtr (bonus) váží souseda i podle rozdílu barev a hrany nerozmaže. Jádro se mění od pixelu k pixelu, a dva průchody proto nejdou.
+- Mnoho úprav obrazu (bonus) mění místo pixelů jejich gradienty a obrázek z nich poskládá Poissonovou rovnicí: převod do šedé, vkládání bez švu, HDR.
 - Co bude dál: konvoluce v obraze je násobení ve spektru. To vysvětlí lekce 4.
 
 <details><summary>📖 Co jsme vynechali</summary>
 
 - **Rozmazání s proměnným poloměrem.** Hloubka ostrosti nebo rozmazání podle masky mění $\sigma$ pixel od pixelu a jádro pak není oddělitelné.
-- **Rychlé aproximace.** Několik průměrů za sebou se blíží Gaussovi. Kawaseho rozmazání a pyramida zmenšených obrázků jsou rychlé způsoby, jak hry dělají rozmazání pro bloom.
+- **Rychlé aproximace.** Kawaseho rozmazání a pyramida zmenšených obrázků jsou rychlé způsoby, jak hry dělají rozmazání pro bloom.
 - **Medián.** Prostřední hodnota okolí místo průměru hrany drží, ale na GPU se musí třídit.
 - **Cannyho detektor hran.** Gaussovo rozmazání, Sobel, ztenčení hran na jeden pixel a dvě prahové hodnoty dají dohromady čisté čáry místo šedých pruhů.
 - **Konvoluce přes Fourierovu transformaci.** Pro velká jádra je rychlejší násobit spektra, jak ukáže lekce o frekvencích.

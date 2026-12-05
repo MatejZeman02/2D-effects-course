@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "build"))
 sys.path.insert(0, str(ROOT / "krita" / "pga_filter"))
 
 import lesson_03_diagrams as diagrams  # noqa: E402
+import lesson_03_gradients as gradients  # noqa: E402
 import lesson_03_notebook as nb  # noqa: E402
 import params  # noqa: E402
 
@@ -252,6 +253,58 @@ def test_three_boxes_are_nearly_the_gaussian():
     assert r"\sigma = \sqrt{n\, r(r + 1) / 3}" in part
 
 
+def test_the_maths_recap_opens_the_lesson():
+    """A collapsed recap stands above the goal and names what the sections lean on."""
+    text = markdown_text()
+    recap = text.split("📐 Opakování matematiky")[1].split("</details>")[0]
+    assert text.index("📐 Opakování matematiky") < text.index("## Cíl lekce")
+    for term in ("skalární součin", "vnější součin", "Hodnost", "Centrální limitní věta", "68 %",
+                 "polárních souřadnicích", "Gradient", "Druhá derivace", "Taylorův polynom",
+                 "(1\\;\\,{-2}\\;\\,1)"):
+        assert term in recap, term
+    assert "<details>" not in recap and "\n#" not in recap      # one collapsed block, no heading inside
+
+
+def test_the_gradient_tools_put_a_picture_back_together():
+    rng = np.random.default_rng(0)
+    u = rng.random((37, 53))
+    assert np.allclose(gradients.integrate(*gradients.grad(u), u.mean()), u)
+    bands, rest = gradients.laplacian_pyramid(u, 3)
+    assert np.allclose(gradients.collapse(bands, rest), u)
+    img = rng.random((40, 50, 3))
+    mask = np.zeros((40, 50), bool)
+    mask[10:30, 12:40] = True
+    assert np.allclose(gradients.clone(img, img, mask), img, atol=1e-5)
+    ramp = np.dstack([np.add.outer(np.arange(40.0), np.arange(50.0))] * 3) / 100
+    other = ramp + 0.3                       # the same gradients, other colours: the border's colours win
+    assert np.allclose(gradients.clone(ramp, other, mask), ramp, atol=1e-5)
+
+
+def test_the_sun_shows_only_in_the_gradient_grey():
+    """The bonus says the sun all but vanishes in lightness and stays light in the gradient grey."""
+    painting = gradients.photo("monet_sunrise.jpg")
+    L = gradients.oklab(painting)[..., 0]
+    grey = gradients.gradient_grey(painting)
+    yy, xx = np.mgrid[:L.shape[0], :L.shape[1]]
+    dist = np.hypot(yy - gradients.SUN[0], xx - gradients.SUN[1])
+    sun, sky = dist < 12, (dist > 30) & (dist < 50)
+    assert abs(L[sun].mean() - L[sky].mean()) < 0.02
+    assert grey[sun].mean() - grey[sky].mean() > 0.05
+    assert abs(grey.mean() - L.mean()) < 1e-9
+
+
+def test_every_photo_names_its_source():
+    """Each photo of imgs/3 that no script draws has its file, author and licence in SOURCES.md."""
+    sources = (ROOT / nb.IMG / "SOURCES.md").read_text()
+    for name in ("monet_sunrise.jpg", "arch_under.jpg", "arch_over.jpg"):
+        row = next(line for line in sources.splitlines() if line.startswith(f"| `{name}`"))
+        assert "commons.wikimedia.org" in row and ("CC BY-SA 3.0" in row or "public domain" in row), name
+    assert "`gradient_hdr.jpg`" in sources and "lesson_03_gradients.py" in sources
+    text = markdown_text()
+    for name in re.findall(r'src="[^"]*/(gradient_[a-z]+\.(?:png|jpg))"', text):
+        assert (ROOT / nb.IMG / name).exists(), name
+
+
 def test_sobels_weights_are_the_matrices():
     gx = np.array([[i * (2 - abs(j)) for i in (-1, 0, 1)] for j in (-1, 0, 1)])
     gy = np.array([[j * (2 - abs(i)) for i in (-1, 0, 1)] for j in (-1, 0, 1)])
@@ -385,7 +438,8 @@ def test_the_tasks_come_in_order_and_sobel_is_not_one():
     sections = re.findall(r"^## (.*)$", text, flags=re.M)
     assert sections == ["Cíl lekce", "Jak byste to udělali?", "1. Rozmazání", "2. Konvoluce",
                         "3. Gauss ve dvou průchodech", "4. Hrany", "5. Zaostření", "6. Do Krity",
-                        "7. Rozmazání, které nechá hrany (bonus)", "Nepovinné: sdílená paměť a druhá derivace", "Shrnutí"]
+                        "7. Rozmazání, které nechá hrany (bonus)", "Nepovinné: sdílená paměť a druhá derivace",
+                        "Bonus: k čemu se hodí gradient", "Shrnutí"]
     assert "Úkol 4" not in text and "úkolu 1" not in text and not hasattr(nb, "SOLUTION_SOBEL") and not hasattr(nb, "BLUR_X")
     cells = code_cells()
     first = cells.index(nb.PASS)

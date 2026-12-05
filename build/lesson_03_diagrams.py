@@ -993,6 +993,8 @@ def main():
     sharpen_profile()
     sharpen_photo()
     bilateral_1d()
+    import lesson_03_gradients                  # the bonus's pictures, which use the helpers here
+    lesson_03_gradients.main()
     print("wrote", sorted(p.name for p in OUT.glob("*.png")))
 
 
