@@ -518,13 +518,23 @@ SOLUTION_BILATERAL = """\
             vec3 d = lab(p) - centre
             k *= exp(-dot(d, d) / (2.0 * sigma_c * sigma_c))"""
 
+NOISE = 0.08                  # the noisy photo's sigma, per channel, in sRGB
+
+NOISY = f"""\
+# The photo with noise like a phone camera's in the dark: each channel of each pixel moves by a
+# random number from a Gaussian with sigma {NOISE}. The filter below smooths this layer.
+rng = np.random.default_rng(3)
+noisy = doc.layer("coffee").read()
+noisy[..., :3] = np.clip(noisy[..., :3] + rng.normal(0.0, {NOISE}, noisy[..., :3].shape), 0.0, 1.0)
+doc.new_layer("noisy coffee", noisy).show()"""
+
 BILATERAL = f"""\
-%%gmacs "coffee" -> "Bilateral" halo=16
+%%gmacs "noisy coffee" -> "Bilateral" halo=16
 import linear_srgb_color_space
 import oklab_color_space
 
 uniform float sigma: hint_range(0.5, 4) = 3.0
-uniform float sigma_c: hint_range(0.01, 0.5) = 0.05
+uniform float sigma_c: hint_range(0.01, 0.5) = 0.1
 
 
 def lab(ivec2 p) -> vec3:
@@ -875,6 +885,7 @@ md(r"""
 | `doc.kernels["Blur X"]`, `doc.kernel(...)` | kernel, který naposledy zapsal vrstvu, a jeho nové spuštění s jinými vrstvami nebo hodnotami | 3 |
 | `np.pad(a, šířky, mode=...)` | pole rozšířené o okraje podle pravidla, `"edge"`, `"symmetric"`, `"wrap"` nebo `"constant"` | 6 |
 | `a[:, i:i + w]` | výřez pole, pohled na stejná data bez kopie | 6 |
+| `np.random.default_rng(3).normal(0, s, tvar)` | pole náhodných čísel z Gaussova rozdělení s odchylkou `s`, při každém spuštění stejných | 7 |
 
 </details>
 """)
@@ -1521,6 +1532,12 @@ Na fotce, pro pixel na okraji hrnku:
 
 @img(bilateral.png, 900, Okolí pixelu na okraji hrnku, váha podle vzdálenosti, váha podle barvy a jejich součin, který za hranou skoro mizí)
 
+Filtr se nejlépe ukáže na šumu. Buňka níže přidá do fotky šum, jaký dělá fotoaparát telefonu ve tmě, a uloží ji do nové vrstvy `noisy coffee`:
+""")
+
+code(NOISY)
+
+md(r"""
 ### 🎯 Bonus: bilaterální filtr
 
 Doplňte barevnou váhu, druhý činitel vzorce výše. Funkce `lab(p)` vrátí barvu pixelu `p` v OKLabu, `centre` je barva pixelu uprostřed a `sigma_c` je $\sigma_c$. Nedokončený kernel je Gauss 2D.
@@ -1540,7 +1557,7 @@ Doplňte barevnou váhu, druhý činitel vzorce výše. Funkce `lab(p)` vrátí 
 code(BILATERAL, solve=[(BILATERAL_STUB, SOLUTION_BILATERAL)])
 
 md(r"""
-Porovnejte vrstvy `Bilateral` a `Gauss 2D`. S `sigma_c` 0.05 zůstanou okraj hrnku i lžička ostré a podšálek se vyhladí. S velkou `sigma_c` se výsledek blíží `Gauss 2D`.
+Porovnejte vrstvy `Bilateral` a `noisy coffee`. Se `sigma_c` 0.1 šum zmizí a okraj hrnku i lžička zůstanou ostré. Se `sigma_c` 0.5 se filtr blíží Gaussovi: šum zmizí, ale okraj hrnku se rozmaže. S malou `sigma_c`, třeba 0.03, zůstane i šum, protože se sousedé liší víc než o $\sigma_c$.
 
 <details><summary>❓ Otázka: proč to nejde ve dvou průchodech?</summary>
 
