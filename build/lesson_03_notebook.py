@@ -1647,9 +1647,15 @@ Monetův obraz *Impression, soleil levant* (1872) dal jméno impresionismu. Oran
 
 ### Spojení dvou obrázků
 
-Výřez vložený do jiného obrázku má okraj, na kterém barvy skočí. **Poissonovo vkládání** (*Poisson image editing*) zachová uvnitř masky gradienty výřezu a na jejím okraji vezme barvy cílového obrázku. Šálek tak převezme barvy Monetovy vody a skok zmizí. Když se v každém kroku vezme silnější gradient z obou obrázků, prosvítají šálkem i tahy štětce. Na stejném principu stojí retušovací štětec ve Photoshopu (*Healing Brush*).
+Výřez vložený do jiného obrázku má okraj, na kterém barvy skočí. **Poissonovo vkládání** (*Poisson image editing*) zachová uvnitř masky gradienty výřezu a na jejím okraji vezme barvy cílového obrázku. Skok na okraji zmizí a rozdíl barev se rozlije do celé masky.
 
-@img(gradient_blend.jpg, 900, Šálek kávy vložený do vody Monetova obrazu: jako výřez s ostrým okrajem, Poissonovým vkládáním s barvami obrazu a se silnějším gradientem, kdy šálkem prosvítají tahy štětce)
+George Stubbs namaloval hřebce Whistlejacketa kolem roku 1762 a sám sebe o necelých dvacet let později. Z obou obrazů tu vzniká kentaur ve třech krocích:
+
+1. Hlava, krk a hříva koně zmizí stejnou rovnicí. V jejich obrysu se předepíšou gradienty holého plátna z pozadí a na okraji barva pozadí. Plátno se tak doplní i se svým zrnem. Na stejném principu stojí retušovací štětec ve Photoshopu (*Healing Brush*).
+2. Postava z autoportrétu se vyřízne od tmavého pozadí a položí na koně. Vložená tak, jak je, končí kabátem s ostrým okrajem.
+3. Na okraji proti pozadí předepíše rovnice skok od pozadí k barvě postavy, takže postava si nechá obrys i barvy. Proti koni se v pásu 40 pixelů gradienty kabátu plynule mění v gradienty koně, a šedý kabát tak dole přejde v hnědou srst bez švu.
+
+@img(gradient_blend.jpg, 900, Hřebec Whistlejacket s autoportrétem George Stubbse v rohu a kentaur z obou obrazů: jako vložený výřez s ostrým okrajem kabátu a v gradientní doméně, kde šedý kabát plynule přejde v hnědou srst)
 
 ### HDR ze dvou expozic
 

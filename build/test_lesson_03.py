@@ -274,10 +274,24 @@ def test_the_gradient_tools_put_a_picture_back_together():
     img = rng.random((40, 50, 3))
     mask = np.zeros((40, 50), bool)
     mask[10:30, 12:40] = True
-    assert np.allclose(gradients.clone(img, img, mask), img, atol=1e-5)
+    assert np.allclose(gradients.fill(img, mask, gradients.differences(img)), img, atol=1e-5)
     ramp = np.dstack([np.add.outer(np.arange(40.0), np.arange(50.0))] * 3) / 100
     other = ramp + 0.3                       # the same gradients, other colours: the border's colours win
-    assert np.allclose(gradients.clone(ramp, other, mask), ramp, atol=1e-5)
+    assert np.allclose(gradients.fill(ramp, mask, gradients.differences(other)), ramp, atol=1e-5)
+
+
+def test_the_centaur_has_no_hem():
+    """Pasted, the coat ends on the horse in a step of colour. In the gradient domain the step
+    all but goes, and nothing outside the figure changes."""
+    headless, pasted, blended, mask = gradients.centaur()
+    body = gradients.erase_head(gradients.photo("whistlejacket.jpg"))[1]
+    hem = mask[:-1] & body[1:] & ~mask[1:]                  # the coat's last row, the horse below
+    assert hem.sum() > 100
+    step = {name: np.abs(u[:-1] - u[1:])[hem].mean() for name, u in (("pasted", pasted), ("blended", blended))}
+    assert step["pasted"] > 0.08 and step["blended"] < step["pasted"] / 10, step
+    assert np.array_equal(np.where(mask[..., None], 0, blended), np.where(mask[..., None], 0, headless))
+    head = ~body & (np.linalg.norm(headless - gradients.photo("whistlejacket.jpg"), axis=2) > 0.15)
+    assert head.sum() > 20000                               # the head, neck and mane are gone
 
 
 def test_the_sun_shows_only_in_the_gradient_grey():
@@ -296,7 +310,8 @@ def test_the_sun_shows_only_in_the_gradient_grey():
 def test_every_photo_names_its_source():
     """Each photo of imgs/3 that no script draws has its file, author and licence in SOURCES.md."""
     sources = (ROOT / nb.IMG / "SOURCES.md").read_text()
-    for name in ("monet_sunrise.jpg", "arch_under.jpg", "arch_over.jpg"):
+    for name in ("monet_sunrise.jpg", "arch_under.jpg", "arch_over.jpg", "whistlejacket.jpg",
+                 "stubbs_self_portrait.jpg"):
         row = next(line for line in sources.splitlines() if line.startswith(f"| `{name}`"))
         assert "commons.wikimedia.org" in row and ("CC BY-SA 3.0" in row or "public domain" in row), name
     assert "`gradient_hdr.jpg`" in sources and "lesson_03_gradients.py" in sources

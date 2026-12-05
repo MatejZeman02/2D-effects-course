@@ -2,10 +2,10 @@
 
 Each one edits a picture through its gradients or its pyramid of edges and puts it back
 together. The Poisson solvers are plain NumPy: integrate() finds the picture whose gradient
-is closest to a given field, with the FFT of the mirrored picture, and clone() fills a mask
+is closest to a given field, with the FFT of the mirrored picture, and fill() fills a mask
 from a guidance field with conjugate gradients.
 
-The painting and the two exposures are photos from Wikimedia Commons, as imgs/3/SOURCES.md
+The paintings and the two exposures are photos from Wikimedia Commons, as imgs/3/SOURCES.md
 says. lesson_03_diagrams.py runs main() after its own pictures.
 """
 
@@ -14,17 +14,27 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 import lesson_03_diagrams as d  # noqa: E402
 
 MONET_CREDIT = "Claude Monet, Impression, soleil levant (1872), volné dílo"
 ARCH_CREDIT = "Kevin McCoy, Wikimedia Commons, CC BY-SA 3.0"
+STUBBS_CREDIT = "George Stubbs, Whistlejacket (asi 1762) a autoportrét (1781), volné dílo"
 SUN = (242, 591)                  # the sun's centre in monet_sunrise.jpg, row and column
 GREY_CHROMA = 1.3                 # how much a colour difference counts against a lightness difference
 WARM = np.array([1.0, 1.0]) / np.sqrt(2)   # the a, b direction that comes out lighter in grey
-CUP_AT = (600, 740)               # where the cup's centre lands in the painting, row and column
 FLOW_SIGMA, FLOW_STEPS = 8.0, 25  # the structure tensor's blur and the stroke's half length
+
+# The centaur: Whistlejacket loses his head, neck and mane, and Stubbs's self-portrait takes their place.
+HEAD = [(325, 449), (398, 457), (420, 505), (530, 505), (548, 497), (562, 489), (575, 470),
+        (585, 440), (640, 470), (720, 470), (720, 195), (560, 192), (470, 222), (398, 278),
+        (355, 340), (328, 420)]           # x and y in whistlejacket.jpg, a little inside the figure's outline
+CANVAS = (slice(20, 200), slice(20, 320))  # bare canvas above the horse's back in whistlejacket.jpg
+FACE = (210, 310)                 # a pixel of the face in stubbs_self_portrait.jpg, row and column
+FIGURE_SCALE = 0.5                # the self-portrait's size on the horse
+WAIST_AT = (510, 505)             # where the bottom middle of the figure lands, row and column
+BAND = 40                         # how many pixels above the horse the coat turns into the horse
 
 
 def oklab(rgb):
@@ -93,23 +103,26 @@ def neighbour(a, dy, dx):
     return np.roll(a, (dy, dx), axis=(0, 1))
 
 
-def clone(target, source, mask, mixed=False):
-    """Poisson cloning: inside the mask the gradients of source, or with mixed the stronger of
-    source's and target's, on its border the colours of target. Each channel solves
-    lap u = div g with conjugate gradients, on the mask's box only."""
+def differences(u):
+    """u minus each of its four neighbours, in the order of NEIGHBOURS: the guidance field
+    that keeps u's own gradients."""
+    return [u - neighbour(u, dy, dx) for dy, dx in NEIGHBOURS]
+
+
+def fill(target, mask, guidance):
+    """Poisson editing: inside the mask the picture whose differences to its four neighbours
+    are closest to guidance, a list like differences() gives, on its border the colours of
+    target. Each channel solves lap u = div g with conjugate gradients, on the mask's box only.
+    fill(target, mask, differences(source)) is Poisson cloning of source into target."""
     rows, cols = np.nonzero(mask)
     box = (slice(rows.min() - 2, rows.max() + 3), slice(cols.min() - 2, cols.max() + 3))
     inside = mask[box]
     out = target.copy()
     for ch in range(target.shape[2]):
-        t, s = target[box][..., ch], source[box][..., ch]
+        t = target[box][..., ch]
         b = np.zeros_like(t)
-        for dy, dx in NEIGHBOURS:
-            v = s - neighbour(s, dy, dx)
-            if mixed:
-                vt = t - neighbour(t, dy, dx)
-                v = np.where(np.abs(vt) > np.abs(v), vt, v)
-            b += v + np.where(neighbour(inside, dy, dx), 0.0, neighbour(t, dy, dx))
+        for v, (dy, dx) in zip(guidance, NEIGHBOURS):
+            b += v[box][..., ch] + np.where(neighbour(inside, dy, dx), 0.0, neighbour(t, dy, dx))
         b = np.where(inside, b, 0.0)
 
         def laplace(u):
@@ -120,7 +133,7 @@ def clone(target, source, mask, mixed=False):
         x = np.where(inside, t, 0.0)
         r = b - laplace(x)
         p, rr = r.copy(), (r * r).sum()
-        for _ in range(3000):
+        for _ in range(4000):
             ap = laplace(p)
             alpha = rr / (p * ap).sum()
             x += alpha * p
@@ -239,19 +252,98 @@ def fuse(under, over):
     return from_oklab(out)
 
 
-def cup_in_painting():
-    """The painting, the cup cut out of coffee.png scaled to fit its water, and the cup's mask there."""
-    painting = photo("monet_sunrise.jpg")
-    small = Image.fromarray((d.load("coffee.png")[:, :d.PANEL_X, :3] * 255).astype(np.uint8))
-    cup = np.asarray(small.resize((190, 180), Image.LANCZOS), np.float64) / 255
-    h, w = cup.shape[:2]
+# --- The centaur -------------------------------------------------------------------------
+def grow(mask):
+    """The mask and its four neighbours."""
+    return mask | np.logical_or.reduce([neighbour(mask, dy, dx) for dy, dx in NEIGHBOURS])
+
+
+def flood(mask, seed):
+    """The part of the mask joined to the seed pixel through its four neighbours."""
+    region = np.zeros_like(mask)
+    region[seed] = True
+    while True:
+        wider = grow(region) & mask
+        if (wider == region).all():
+            return region
+        region = wider
+
+
+def smoothed(mask, r):
+    """The mask's outline smoothed by a box blur of radius r, specks smaller than that gone."""
+    return separable(mask.astype(np.float64), np.ones(2 * r + 1) / (2 * r + 1)) > 0.5
+
+
+def stubbs_figure(portrait):
+    """The man in the self-portrait: the pixels far from the colour of the dark ground, inside
+    the painted oval and above the cut through the coat, with the holes filled."""
+    h, w = portrait.shape[:2]
     yy, xx = np.mgrid[:h, :w]
-    oval = ((xx - 96) / 94) ** 2 + ((yy - 98) / 84) ** 2 < 1      # the saucer and a little wood
-    y0, x0 = CUP_AT[0] - h // 2, CUP_AT[1] - w // 2
-    source, mask = painting.copy(), np.zeros(painting.shape[:2], bool)
-    source[y0:y0 + h, x0:x0 + w] = cup
-    mask[y0:y0 + h, x0:x0 + w] = oval
-    return painting, source, mask
+    oval = ((xx - 300) / 288) ** 2 + ((yy - 398) / 386) ** 2 < 1
+    ground = np.median(portrait[100:200, 470:560].reshape(-1, 3), 0)
+    figure = (np.linalg.norm(portrait - ground, axis=2) > 0.1) & oval & (yy < 700)
+    figure = flood(smoothed(figure, 3), FACE)
+    figure = ~flood(~figure, (0, 0))
+    return flood(smoothed(figure, 5), FACE)
+
+
+def erase_head(horse):
+    """Whistlejacket without his head, neck and mane, and the mask of the horse that stays.
+    Inside the HEAD polygon go the gradients of bare canvas, a patch mirrored and tiled, and on
+    its border the colour of the ground in place of the horse's, the way a healing brush works."""
+    h, w = horse.shape[:2]
+    drawing = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(drawing).polygon(HEAD, fill=255)
+    head = np.asarray(drawing) > 0
+    patch = horse[CANVAS]
+    tile = np.concatenate([np.concatenate([patch, patch[:, ::-1]], 1),
+                           np.concatenate([patch[::-1], patch[::-1, ::-1]], 1)], 0)
+    canvas = np.tile(tile, (h // tile.shape[0] + 1, w // tile.shape[1] + 1, 1))[:h, :w]
+    ground = np.median(patch.reshape(-1, 3), 0)
+    body = np.linalg.norm(horse - ground, axis=2) > 0.15
+    bare = np.where(body[..., None], ground, horse)
+    headless = np.where(head[..., None], fill(bare, head, differences(canvas)), horse)
+    return headless, body & ~head
+
+
+def centaur():
+    """The horse without his head, the figure pasted on him, the same in the gradient domain,
+    and the figure's mask. Inside the mask the figure's gradients turn into the horse's own
+    over BAND pixels next to the horse, so that the coat flows into his coat. Next to the
+    ground the step from the ground to the figure's colour is kept, and so is the outline."""
+    horse, portrait = photo("whistlejacket.jpg"), photo("stubbs_self_portrait.jpg")
+    headless, body = erase_head(horse)
+    figure = stubbs_figure(portrait)
+    h, w = round(portrait.shape[0] * FIGURE_SCALE), round(portrait.shape[1] * FIGURE_SCALE)
+    small = np.asarray(Image.fromarray((portrait * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS),
+                       np.float64) / 255
+    shape = np.asarray(Image.fromarray(figure.astype(np.uint8) * 255).resize((w, h), Image.LANCZOS)) > 127
+    y0 = WAIST_AT[0] - np.nonzero(shape.any(1))[0].max()
+    x0 = WAIST_AT[1] - w // 2
+    source, mask = np.zeros_like(horse), np.zeros(horse.shape[:2], bool)
+    source[y0:y0 + h, x0:x0 + w] = small
+    mask[y0:y0 + h, x0:x0 + w] = shape
+    pasted = np.where(mask[..., None], source, headless)
+
+    # each pixel's distance from the horse, in steps to a neighbour, up to BAND
+    near, reached = body & ~mask, body & ~mask
+    distance = np.where(near, 0.0, BAND)
+    for step in range(1, BAND):
+        near = grow(near)
+        distance[near & ~reached] = step
+        reached |= near
+    t = 1 - distance / BAND
+    weight = np.where(mask, t * t * (3 - 2 * t), 0.0)         # 1 at the horse, 0 a band away
+
+    guidance = []
+    for (dy, dx), own, his in zip(NEIGHBOURS, differences(source), differences(horse)):
+        q_in, q_horse = neighbour(mask, dy, dx)[..., None], neighbour(body, dy, dx)[..., None]
+        coat = np.where(q_in, own, np.where(q_horse, 0.0, source - neighbour(headless, dy, dx)))
+        coat_of_horse = np.where(q_in, his, horse - neighbour(headless, dy, dx))
+        w_pq = np.where(q_in, (weight[..., None] + neighbour(weight, dy, dx)[..., None]) / 2,
+                        weight[..., None])
+        guidance.append((1 - w_pq) * coat + w_pq * coat_of_horse)
+    return headless, pasted, np.clip(fill(headless, mask, guidance), 0, 1), mask
 
 
 # --- The pictures ---------------------------------------------------------------------
@@ -325,15 +417,19 @@ def grey_picture():
 
 
 def blend_picture():
-    painting, source, mask = cup_in_painting()
-    pasted = np.where(mask[..., None], source, painting)
-    seamless = clone(painting, source, mask)
-    mixed = clone(painting, source, mask, mixed=True)
-    cy, cx = CUP_AT
-    crop = (slice(cy - 135, cy + 135), slice(cx - 200, cx + 200))
-    row_of([pasted[crop], seamless[crop], mixed[crop]],
-           ["vložený výřez", "gradienty šálku, okraj z obrazu", "silnější gradient z obou"],
-           "gradient_blend.jpg", f"{MONET_CREDIT}, šálek z fotky kávy")
+    """The horse with the self-portrait in a white frame in his empty corner, then the centaur
+    pasted and the centaur put together in the gradient domain."""
+    horse, portrait = photo("whistlejacket.jpg"), photo("stubbs_self_portrait.jpg")
+    _, pasted, blended, _ = centaur()
+    h, w = round(portrait.shape[0] * 0.4), round(portrait.shape[1] * 0.4)
+    small = np.asarray(Image.fromarray((portrait * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS),
+                       np.float64) / 255
+    both = horse.copy()
+    both[12:h + 20, 12:w + 20] = 1.0
+    both[16:h + 16, 16:w + 16] = small
+    row_of([both, pasted, blended],
+           ["Whistlejacket a autoportrét", "vložený výřez", "gradienty kabátu přejdou v koně"],
+           "gradient_blend.jpg", STUBBS_CREDIT)
 
 
 def hdr_picture():
