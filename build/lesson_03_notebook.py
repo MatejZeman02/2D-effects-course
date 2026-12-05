@@ -1432,7 +1432,7 @@ md(r"""
 
 Zaostření nepřidá detaily, které fotka nemá. Oko ale soudí ostrost podle hran: čím víc se na hraně liší světlá strana od tmavé, tím ostřeji vypadá. Zaostření proto na hranách přidá kontrast, světlou stranu zesvětlí a tmavou ztmaví.
 
-Kde jsou hrany a která strana je světlá, prozradí rozmazaná kopie. Ta hrany nemá, a **detail**, rozdíl fotky a rozmazané kopie, je proto na plochách nula, na světlé straně hrany kladný a na tmavé záporný. Zaostření přičte detail zesílený $a$krát:
+Kde jsou hrany a která strana je světlá, prozradí rozmazaná kopie. Ta hrany nemá, a **detail**, rozdíl fotky a rozmazané kopie, je proto na plochách nula, na světlé straně hrany kladný a na tmavé záporný. Zaostření přičte detail zesílený $a$ krát:
 
 $$g = f + a\,\bigl(f - \text{blur}(f)\bigr)$$
 
