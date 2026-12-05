@@ -225,11 +225,30 @@ def test_the_edge_rules_are_only_mentioned():
     """Section 1 names the rules and what Sara does with none, and no kernel shifts the photo any more."""
     text = markdown_text()
     part = text.split("### Za okrajem obrázku")[1].split("## 2. Konvoluce")[0]
-    for rule in ("Zero", "Clamp", "Mirror", "Wrap"):
+    for rule in ("Zero", "Clamp", "Mirror", "Wrap", "Halo (Sára)", "Skip"):
         assert f"| {rule} |" in part, rule
-    assert "16 pixelů" in part and "`halo=32`" in part and "```" not in part
+    assert f"{diagrams.SARA_HALO} pixelů" in part and "`halo=32`" in part and "```" not in part
+    assert "váhu 0" in part and "součtem vah, které zbyly" in part
     assert text.index("### Za okrajem obrázku") < text.index("## 2. Konvoluce")
     assert not any('"Shifted"' in c for c in code_cells()) and not hasattr(nb, "EDGES")
+
+
+def test_three_boxes_are_nearly_the_gaussian():
+    """The cell after the associativity says what box_to_gauss.png draws: the box convolved with itself
+    grows the variance n r(r + 1) / 3 and is within the stated part of the Gaussian's peak by the third."""
+    text = markdown_text()
+    part = text.split("### Oddělitelnost")[1].split("## 4. Hrany")[0]
+    assert "$$(I * W) * W * W = I * (W * W * W)$$" in part and "box_to_gauss.png" in part
+    assert part.index("Proč je konvoluce asociativní") < part.index("(I * W) * W * W") < part.index("První průchod")
+    for n in range(1, diagrams.REPEATS + 1):
+        k, g = diagrams.repeated_box(n)
+        x = np.arange(len(k)) - len(k) // 2
+        r = diagrams.REPEAT_R
+        assert np.isclose(k.sum(), 1) and np.isclose((k * x * x).sum(), n * r * (r + 1) / 3)
+    k, g = diagrams.repeated_box(3)
+    said = int(re.search(r"nejvýš o (\d+) % jeho vrcholu", part).group(1))
+    assert round(100 * np.abs(k - g).max() / g.max()) == said
+    assert r"\sigma = \sqrt{n\, r(r + 1) / 3}" in part
 
 
 def test_sobels_weights_are_the_matrices():

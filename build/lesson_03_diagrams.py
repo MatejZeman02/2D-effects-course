@@ -232,11 +232,59 @@ def separable():
     save(fig, "separable.png")
 
 
+REPEAT_R = 2                  # box_to_gauss.png's box, 5 x 5
+REPEATS = 4                   # and how many times it is convolved
+
+
+def repeated_box(n, r=REPEAT_R):
+    """The 1D kernel W * W * ... * W of n boxes of radius r, and the Gaussian of the same variance."""
+    w = np.ones(2 * r + 1) / (2 * r + 1)
+    k = w
+    for _ in range(n - 1):
+        k = np.convolve(k, w)
+    x = np.arange(len(k)) - len(k) // 2
+    g = np.exp(-x * x / (2 * n * r * (r + 1) / 3))   # each box adds the variance r(r + 1) / 3
+    return k, g / g.sum()
+
+
+def box_to_gauss():
+    """The box convolved with itself again and again, in 2D and along a row, beside the Gaussian."""
+    size = REPEATS * 2 * REPEAT_R + 1
+    fig, axes = plt.subplots(2, REPEATS, figsize=(12, 5.6), gridspec_kw={"height_ratios": [1, 1], "hspace": 0.25,
+                                                                          "wspace": 0.12})
+    for n in range(1, REPEATS + 1):
+        k, g = repeated_box(n)
+        pad = (size - len(k)) // 2
+        row = np.pad(k, pad)
+        top, bottom = axes[0, n - 1], axes[1, n - 1]
+        top.imshow(np.outer(row, row), cmap="magma", vmin=0, vmax=k.max() ** 2)
+        top.set_title("$" + " * ".join(["W"] * n) + "$", fontsize=13)
+        bare(top)
+        x = np.arange(len(k)) - len(k) // 2
+        bottom.bar(x, k, color=ORANGE, width=0.8)
+        fine = np.linspace(-size / 2, size / 2, 400)
+        sigma2 = n * REPEAT_R * (REPEAT_R + 1) / 3
+        bottom.plot(fine, np.exp(-fine ** 2 / (2 * sigma2)) * g.max(), color=BLUE, lw=1.8, ls="--")
+        bottom.set_xlim(-size / 2, size / 2)
+        bottom.set_ylim(0, 0.3)
+        bottom.set_yticks([])
+        bottom.set_xticks([-8, -4, 0, 4, 8])
+        for s in ("top", "right", "left"):
+            bottom.spines[s].set_visible(False)
+        off = np.abs(k - g).max() / g.max()
+        bottom.set_xlabel(f"$\\sigma$ = {np.sqrt(sigma2):.2f}, odchylka {100 * off:.0f} %", fontsize=11)
+    fig.text(0.5, -0.04, f"průměr {2 * REPEAT_R + 1} × {2 * REPEAT_R + 1} sám se sebou, nahoře jádro 2D, dole jeho "
+             "řádek a čárkovaně Gauss se stejným $\\sigma$,\nodchylka je největší rozdíl vah v procentech "
+             "vrcholu Gausse", ha="center", va="top", fontsize=11, color=GREY)
+    save(fig, "box_to_gauss.png")
+
+
 RESOLUTIONS = [("FullHD", 1080), ("4K", 2160), ("8K", 4320)]   # name and rows
 BLUR_PER_ROW = 0.005          # separable.png's blur, sigma as a part of the picture's height
 
 
 SHIFT = (160, 96)             # edge_modes.png's shift of the photo, dx and dy
+SARA_HALO = 16                # how far Sara reads the nearest pixel past the canvas, with no halo= on the line
 
 
 def edge_modes():
@@ -244,10 +292,15 @@ def edge_modes():
     img = load("coffee.png")[::4, ::4, :3]
     h, w = img.shape[:2]
     dx, dy = SHIFT[0] // 4, SHIFT[1] // 4
-    modes = [("Zero", "constant"), ("Clamp", "edge"), ("Mirror", "symmetric"), ("Wrap", "wrap")]
-    fig, axes = plt.subplots(1, 4, figsize=(14, 2.75), gridspec_kw={"wspace": 0.06})
+    modes = [("Zero", "constant"), ("Clamp", "edge"), ("Mirror", "symmetric"), ("Wrap", "wrap"), ("Halo (Sára)", None)]
+    halo = SARA_HALO // 4
+    fig, axes = plt.subplots(1, len(modes), figsize=(17.5, 2.45), gridspec_kw={"wspace": 0.06})
     for ax, (name, mode) in zip(axes, modes):
-        p = np.pad(img, ((dy, 0), (dx, 0), (0, 0)), mode=mode)
+        if mode:
+            p = np.pad(img, ((dy, 0), (dx, 0), (0, 0)), mode=mode)
+        else:                                       # the nearest pixel within the halo, transparent black past it
+            p = np.pad(np.pad(img, ((halo, 0), (halo, 0), (0, 0)), mode="edge"),
+                       ((dy - halo, 0), (dx - halo, 0), (0, 0)))
         ax.imshow(p[:h, :w])
         ax.axvline(dx - 0.5, color=ORANGE, lw=1.6, ls="--")
         ax.axhline(dy - 0.5, color=ORANGE, lw=1.6, ls="--")
@@ -922,6 +975,7 @@ def main():
     convolution_window()
     kernel_gallery()
     separable()
+    box_to_gauss()
     edge_modes()
     shared_tile()
     sobel()

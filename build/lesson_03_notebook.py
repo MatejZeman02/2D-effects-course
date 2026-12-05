@@ -1071,10 +1071,14 @@ Pixel u okraje nemá sousedy na všech stranách, a kernel proto čte i za okraj
 | Clamp | nejbližší pixel na okraji, okraj se natáhne | `mode="edge"` |
 | Mirror | obrázek zrcadlený podle okraje | `mode="symmetric"` |
 | Wrap | protější okraj, obrázek se opakuje jako dlaždice | `mode="wrap"` |
+| Halo (Sára) | nejbližší pixel do vzdálenosti 16 pixelů, dál průhledná černá | `mode="edge"` o 16 pixelů, pak `"constant"` |
+| Skip | nic, soused za okrajem má váhu 0 | `"constant"`, pak dělit stejně rozmazaným polem jedniček |
 
-@img(edge_modes.png, 900, Fotka posunutá doprava dolů a čtyři pravidla pro to, co se objeví za okrajem: černá, natažený okraj, zrcadlo a dlaždice)
+@img(edge_modes.png, 900, Fotka posunutá doprava dolů a pět pravidel pro to, co se objeví za okrajem: černá, natažený okraj, zrcadlo, dlaždice a Sářin natažený pruh šířky 16 pixelů s černou za ním)
 
-Sára za okrajem plátna sama čte nejbližší pixel, tedy Clamp, ale jen do vzdálenosti 16 pixelů. Ještě dál přečte průhlednou černou, jako Zero. Kernel, který sahá dál, si řekne o víc na prvním řádku buňky, třeba `halo=32`. Jiné pravidlo si kernel napíše sám: souřadnici souseda za okrajem před čtením přepočítá dovnitř.
+Sára bez dalšího čte za okrajem plátna nejbližší pixel, tedy Clamp, ale jen do vzdálenosti 16 pixelů. Tomuhle pásu se říká **halo**. Ještě dál přečte průhlednou černou, jako Zero. Kernel, který sahá dál, si řekne o širší halo na prvním řádku buňky, třeba `halo=32`. Jiné pravidlo si kernel napíše sám: souřadnici souseda za okrajem před čtením přepočítá dovnitř.
+
+Skip sousedy za okrajem vynechá. Soused za okrajem dostane váhu 0 a kernel součet vydělí součtem vah, které zbyly, ne všech. Pixel v rohu tak zprůměruje jen tu čtvrtinu okolí, která leží uvnitř, a okraj neztmavne. Hodí se jen pro jádra s kladnými vahami, jako průměr a Gauss. U hran by součet zbylých vah mohl vyjít 0.
 
 <details><summary>❓ Otázka: které pravidlo se k čemu hodí?</summary>
 
@@ -1249,7 +1253,21 @@ Je to součet součinů a ten jde sčítat v libovolném pořadí (posuny $\math
 
 $$\bigl((f * a) * b\bigr)(\mathbf{x}) = \sum_{\mathbf{v}} b(\mathbf{v}) \sum_{\mathbf{u}} a(\mathbf{u})\, f(\mathbf{x} - \mathbf{u} - \mathbf{v}) = \sum_{\mathbf{t}} \underbrace{\Bigl(\sum_{\mathbf{u} + \mathbf{v} = \mathbf{t}} a(\mathbf{u})\, b(\mathbf{v})\Bigr)}_{(a * b)(\mathbf{t})} f(\mathbf{x} - \mathbf{t}) = \bigl(f * (a * b)\bigr)(\mathbf{x})$$
 </details>
+""")
 
+md(r"""
+Asociativita platí pro každé jádro, i pro průměr $W$ ze sekce 1. Rozmazat fotku $I$ průměrem třikrát za sebou je totéž jako ji rozmazat jednou jádrem $W * W * W$:
+
+$$(I * W) * W * W = I * (W * W * W)$$
+
+Každá další konvoluce s průměrem jádro rozšíří a zaoblí. Ze čtverce je jehlan a z jehlanu hladký kopeček, který se po třetím průměru od Gaussova jádra liší nejvýš o 7 % jeho vrcholu. Opakovaná konvoluce udělá Gausse z každého jádra s kladnými vahami. Šířky se přitom sčítají jako rozptyly: po $n$ průměrech s poloměrem $r$ je $\sigma = \sqrt{n\, r(r + 1) / 3}$.
+
+@img(box_to_gauss.png, 900, Průměr 5 krát 5 konvolvovaný sám se sebou jednou až čtyřikrát, nahoře jako jádro 2D ze čtverce do kulaté skvrny, dole jeho řádek, který se blíží čárkované Gaussově křivce se stejným sigma)
+
+Průměr jde spočítat za stejnou cenu při každém poloměru: posuvný součet k součtu okna přičte pixel, který do okna vstoupil, a odečte ten, který z něj vypadl. Tři průměry po řádcích a tři po sloupcích jsou proto rychlá náhrada velkého Gausse.
+""")
+
+md(r"""
 První průchod rozmaže každý řádek fotky do vrstvy `Blur X`. S `along_y` by rozmazal sloupce.
 """)
 
