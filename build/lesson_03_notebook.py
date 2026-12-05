@@ -1649,13 +1649,13 @@ Monetův obraz *Impression, soleil levant* (1872) dal jméno impresionismu. Oran
 
 Výřez vložený do jiného obrázku má okraj, na kterém barvy skočí. **Poissonovo vkládání** (*Poisson image editing*) zachová uvnitř masky gradienty výřezu a na jejím okraji vezme barvy cílového obrázku. Skok na okraji zmizí a rozdíl barev se rozlije do celé masky.
 
-George Stubbs namaloval hřebce Whistlejacketa kolem roku 1762 a sám sebe o necelých dvacet let později. Z obou obrazů tu vzniká kentaur ve třech krocích:
+George Stubbs namaloval hřebce Whistlejacketa kolem roku 1762, Ingres mužské torzo v roce 1801 jako akademickou studii. Z obou obrazů tu vzniká kentaur ve třech krocích:
 
 1. Hlava, krk a hříva koně zmizí stejnou rovnicí. V jejich obrysu se předepíšou gradienty holého plátna z pozadí a na okraji barva pozadí. Plátno se tak doplní i se svým zrnem. Na stejném principu stojí retušovací štětec ve Photoshopu (*Healing Brush*).
-2. Postava z autoportrétu se vyřízne od tmavého pozadí a položí na koně. Vložená tak, jak je, končí kabátem s ostrým okrajem.
-3. Na okraji proti pozadí předepíše rovnice skok od pozadí k barvě postavy, takže postava si nechá obrys i barvy. Proti koni se v pásu 40 pixelů gradienty kabátu plynule mění v gradienty koně, a šedý kabát tak dole přejde v hnědou srst bez švu.
+2. Torzo je z Ingresovy studie vyříznuté ručně v Sáře, bez desky, na kterou kreslí, a bez rydla. Vložené na koně tak, jak je, má dole ostrý okraj.
+3. Na okraji proti pozadí předepíše rovnice skok od pozadí k barvě torza, takže si torzo nechá obrys i barvy. Proti koni se v pásu 40 pixelů gradienty trupu plynule mění v gradienty koně, a světlá kůže tak dole přejde v tmavou srst bez švu. Obrázek je černobílý, počítá se ale v barvách.
 
-@img(gradient_blend.jpg, 900, Hřebec Whistlejacket s autoportrétem George Stubbse v rohu a kentaur z obou obrazů: jako vložený výřez s ostrým okrajem kabátu a v gradientní doméně, kde šedý kabát plynule přejde v hnědou srst)
+@img(gradient_blend.jpg, 900, Černobíle hřebec Whistlejacket s Ingresovou studií mužského torza v rohu a kentaur z obou obrazů: jako vložený výřez s ostrým okrajem a v gradientní doméně, kde světlá kůže plynule přejde v tmavou srst)
 
 ### HDR ze dvou expozic
 

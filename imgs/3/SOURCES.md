@@ -12,11 +12,15 @@ small lights at night. The script writes it again on every run.
 Five more photos come from Wikimedia Commons, for the bonus on what the
 gradient is good for. The painting by Monet and the two exposures were taken
 from the Commons thumbnail 1280 pixels wide and scaled to 960 pixels wide,
-Whistlejacket from the same thumbnail to 760 pixels wide and the self-portrait
-from the thumbnail 960 pixels wide to 600 pixels wide, all with Lanczos
-resampling. `build/lesson_03_gradients.py` draws its pictures from them and
-writes each author and licence under the picture. `gradient_hdr.jpg` is made
-from the two exposures and shares their licence, CC BY-SA 3.0.
+Whistlejacket from the same thumbnail to 760 pixels wide and Ingres's study
+to 600 pixels wide, all with Lanczos resampling. `build/lesson_03_gradients.py`
+draws its pictures from them and writes each author and licence under the
+picture. `gradient_hdr.jpg` is made from the two exposures and shares their
+licence, CC BY-SA 3.0.
+
+`ingres_torso_mask.png` is the torso of `ingres_torso.jpg` cut out by hand in
+Sara, without the board he draws on and the stylus, saved as its alpha, 255
+inside and 0 outside with a soft edge. The centaur of the bonus is made with it.
 
 | File | Picture | Licence |
 |---|---|---|
@@ -25,6 +29,6 @@ from the two exposures and shares their licence, CC BY-SA 3.0.
 | `arch_under.jpg` | [St. Louis, the Old Courthouse and the Gateway Arch at night, EV -1.82](https://commons.wikimedia.org/wiki/File:StLouisArchMultExpEV-1.82.JPG), Kevin McCoy | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
 | `arch_over.jpg` | [the same at EV +4.09](https://commons.wikimedia.org/wiki/File:StLouisArchMultExpEV%2B4.09.JPG), Kevin McCoy | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
 | `whistlejacket.jpg` | [Whistlejacket](https://commons.wikimedia.org/wiki/File:Whistlejacket_by_George_Stubbs.jpg), George Stubbs, about 1762 | public domain |
-| `stubbs_self_portrait.jpg` | [Self-portrait](https://commons.wikimedia.org/wiki/File:George_Stubbs_-_self_portrait.jpg), George Stubbs, 1781 | public domain |
+| `ingres_torso.jpg` | [Academic study of a male torso](https://commons.wikimedia.org/wiki/File:Ingres_Academic_study_of_a_male_torso.jpg), Jean-Auguste-Dominique Ingres, 1801 | public domain |
 
 Every other picture here is drawn by the diagram scripts.

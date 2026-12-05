@@ -20,20 +20,20 @@ import lesson_03_diagrams as d  # noqa: E402
 
 MONET_CREDIT = "Claude Monet, Impression, soleil levant (1872), volné dílo"
 ARCH_CREDIT = "Kevin McCoy, Wikimedia Commons, CC BY-SA 3.0"
-STUBBS_CREDIT = "George Stubbs, Whistlejacket (asi 1762) a autoportrét (1781), volné dílo"
+CENTAUR_CREDIT = ("George Stubbs, Whistlejacket (asi 1762), a Jean-Auguste-Dominique Ingres, "
+                  "studie mužského torza (1801), volná díla")
 SUN = (242, 591)                  # the sun's centre in monet_sunrise.jpg, row and column
 GREY_CHROMA = 1.3                 # how much a colour difference counts against a lightness difference
 WARM = np.array([1.0, 1.0]) / np.sqrt(2)   # the a, b direction that comes out lighter in grey
 FLOW_SIGMA, FLOW_STEPS = 8.0, 25  # the structure tensor's blur and the stroke's half length
 
-# The centaur: Whistlejacket loses his head, neck and mane, and Stubbs's self-portrait takes their place.
-HEAD = [(325, 449), (398, 457), (420, 505), (530, 505), (548, 497), (562, 489), (575, 470),
+# The centaur: Whistlejacket loses his head, neck and mane, and Ingres's torso takes their place.
+HEAD = [(325, 449), (424, 449), (426, 505), (530, 505), (548, 497), (562, 489), (575, 470),
         (585, 440), (640, 470), (720, 470), (720, 195), (560, 192), (470, 222), (398, 278),
         (355, 340), (328, 420)]           # x and y in whistlejacket.jpg, a little inside the figure's outline
 CANVAS = (slice(20, 200), slice(20, 320))  # bare canvas above the horse's back in whistlejacket.jpg
-FACE = (210, 310)                 # a pixel of the face in stubbs_self_portrait.jpg, row and column
-FIGURE_SCALE = 0.5                # the self-portrait's size on the horse
-WAIST_AT = (510, 505)             # where the bottom middle of the figure lands, row and column
+FIGURE_SCALE = 0.52               # the torso's size on the horse
+WAIST_AT = (505, 515)             # where the bottom middle of the torso lands, row and column
 BAND = 40                         # how many pixels above the horse the coat turns into the horse
 
 
@@ -258,43 +258,15 @@ def grow(mask):
     return mask | np.logical_or.reduce([neighbour(mask, dy, dx) for dy, dx in NEIGHBOURS])
 
 
-def flood(mask, seed):
-    """The part of the mask joined to the seed pixel through its four neighbours."""
-    region = np.zeros_like(mask)
-    region[seed] = True
-    while True:
-        wider = grow(region) & mask
-        if (wider == region).all():
-            return region
-        region = wider
-
-
-def smoothed(mask, r):
-    """The mask's outline smoothed by a box blur of radius r, specks smaller than that gone."""
-    return separable(mask.astype(np.float64), np.ones(2 * r + 1) / (2 * r + 1)) > 0.5
-
-
-def stubbs_figure(portrait):
-    """The man in the self-portrait: the pixels far from the colour of the dark ground, inside
-    the painted oval and above the cut through the coat, with the holes filled."""
-    h, w = portrait.shape[:2]
-    yy, xx = np.mgrid[:h, :w]
-    oval = ((xx - 300) / 288) ** 2 + ((yy - 398) / 386) ** 2 < 1
-    ground = np.median(portrait[100:200, 470:560].reshape(-1, 3), 0)
-    figure = (np.linalg.norm(portrait - ground, axis=2) > 0.1) & oval & (yy < 700)
-    figure = flood(smoothed(figure, 3), FACE)
-    figure = ~flood(~figure, (0, 0))
-    return flood(smoothed(figure, 5), FACE)
-
-
-def erase_head(horse):
+def erase_head(horse, keep):
     """Whistlejacket without his head, neck and mane, and the mask of the horse that stays.
-    Inside the HEAD polygon go the gradients of bare canvas, a patch mirrored and tiled, and on
-    its border the colour of the ground in place of the horse's, the way a healing brush works."""
+    Inside the HEAD polygon, except where keep says, go the gradients of bare canvas, a patch
+    mirrored and tiled, and on its border the colour of the ground in place of the horse's, the
+    way a healing brush works."""
     h, w = horse.shape[:2]
     drawing = Image.new("L", (w, h), 0)
     ImageDraw.Draw(drawing).polygon(HEAD, fill=255)
-    head = np.asarray(drawing) > 0
+    head = (np.asarray(drawing) > 0) & ~keep
     patch = horse[CANVAS]
     tile = np.concatenate([np.concatenate([patch, patch[:, ::-1]], 1),
                            np.concatenate([patch[::-1], patch[::-1, ::-1]], 1)], 0)
@@ -307,22 +279,30 @@ def erase_head(horse):
 
 
 def centaur():
-    """The horse without his head, the figure pasted on him, the same in the gradient domain,
-    and the figure's mask. Inside the mask the figure's gradients turn into the horse's own
-    over BAND pixels next to the horse, so that the coat flows into his coat. Next to the
-    ground the step from the ground to the figure's colour is kept, and so is the outline."""
-    horse, portrait = photo("whistlejacket.jpg"), photo("stubbs_self_portrait.jpg")
-    headless, body = erase_head(horse)
-    figure = stubbs_figure(portrait)
-    h, w = round(portrait.shape[0] * FIGURE_SCALE), round(portrait.shape[1] * FIGURE_SCALE)
-    small = np.asarray(Image.fromarray((portrait * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS),
+    """The horse without his head, the torso pasted on him, the same in the gradient domain,
+    and the torso's mask. The torso was cut out of Ingres's study by hand in Sara, without the
+    board and the stylus, into ingres_torso_mask.png. Inside the mask the torso's gradients turn
+    into the horse's own over BAND pixels next to the horse, so that the skin flows into his
+    coat. Next to the ground the step from the ground to the torso's colour is kept, and so is
+    the outline."""
+    horse, study = photo("whistlejacket.jpg"), photo("ingres_torso.jpg")
+    h, w = round(study.shape[0] * FIGURE_SCALE), round(study.shape[1] * FIGURE_SCALE)
+    small = np.asarray(Image.fromarray((study * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS),
                        np.float64) / 255
-    shape = np.asarray(Image.fromarray(figure.astype(np.uint8) * 255).resize((w, h), Image.LANCZOS)) > 127
-    y0 = WAIST_AT[0] - np.nonzero(shape.any(1))[0].max()
-    x0 = WAIST_AT[1] - w // 2
+    shape = np.asarray(Image.open(d.OUT / "ingres_torso_mask.png").resize((w, h), Image.LANCZOS)) > 127
+    lowest = np.nonzero(shape.any(1))[0].max()
+    y0 = WAIST_AT[0] - lowest
+    x0 = WAIST_AT[1] - int(np.nonzero(shape[lowest])[0].mean())
     source, mask = np.zeros_like(horse), np.zeros(horse.shape[:2], bool)
     source[y0:y0 + h, x0:x0 + w] = small
     mask[y0:y0 + h, x0:x0 + w] = shape
+
+    # under the torso the horse stays, so that no ground shows between his back and the hips,
+    # but not under the arms, which reach out over his erased head
+    rows = np.arange(mask.shape[0])[:, None]
+    bottom = np.where(mask.any(0), (mask * rows).max(0), -1)
+    torso = bottom >= WAIST_AT[0] - 60
+    headless, body = erase_head(horse, (rows > bottom) & torso)
     pasted = np.where(mask[..., None], source, headless)
 
     # each pixel's distance from the horse, in steps to a neighbour, up to BAND
@@ -343,7 +323,7 @@ def centaur():
         w_pq = np.where(q_in, (weight[..., None] + neighbour(weight, dy, dx)[..., None]) / 2,
                         weight[..., None])
         guidance.append((1 - w_pq) * coat + w_pq * coat_of_horse)
-    return headless, pasted, np.clip(fill(headless, mask, guidance), 0, 1), mask
+    return headless, pasted, np.clip(fill(headless, mask, guidance), 0, 1), mask, body
 
 
 # --- The pictures ---------------------------------------------------------------------
@@ -417,19 +397,20 @@ def grey_picture():
 
 
 def blend_picture():
-    """The horse with the self-portrait in a white frame in his empty corner, then the centaur
-    pasted and the centaur put together in the gradient domain."""
-    horse, portrait = photo("whistlejacket.jpg"), photo("stubbs_self_portrait.jpg")
-    _, pasted, blended, _ = centaur()
-    h, w = round(portrait.shape[0] * 0.4), round(portrait.shape[1] * 0.4)
-    small = np.asarray(Image.fromarray((portrait * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS),
+    """The horse with Ingres's study in a white frame in his empty corner, then the centaur
+    pasted and the centaur put together in the gradient domain, all three in black and white,
+    the lightness L of OKLab. The centaur is made in colour all the same."""
+    horse, study = photo("whistlejacket.jpg"), photo("ingres_torso.jpg")
+    _, pasted, blended, _, _ = centaur()
+    h, w = round(study.shape[0] * 0.4), round(study.shape[1] * 0.4)
+    small = np.asarray(Image.fromarray((study * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS),
                        np.float64) / 255
     both = horse.copy()
     both[12:h + 20, 12:w + 20] = 1.0
     both[16:h + 16, 16:w + 16] = small
-    row_of([both, pasted, blended],
-           ["Whistlejacket a autoportrét", "vložený výřez", "gradienty kabátu přejdou v koně"],
-           "gradient_blend.jpg", STUBBS_CREDIT)
+    row_of([grey(oklab(picture)[..., 0]) for picture in (both, pasted, blended)],
+           ["Whistlejacket a Ingresova studie", "vložený výřez", "gradienty trupu přejdou v koně"],
+           "gradient_blend.jpg", CENTAUR_CREDIT)
 
 
 def hdr_picture():
