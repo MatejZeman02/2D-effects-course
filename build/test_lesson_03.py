@@ -157,7 +157,8 @@ def test_one_pixel_by_hand_is_the_figures_window():
     exec(nb.BOX_LOOPS.split("g = 0.0")[0], space)
     assert np.array_equal(np.array(space["f"]), window)
     assert printed(nb.BOX_NUMPY) == ["0.28", "0.28"]
-    assert printed(nb.BOX_LOOPS) == ["0.28"]
+    assert printed(nb.BOX_LOOPS) == ["0.00"]                 # task 1 as the student gets it
+    assert printed(nb.BOX_LOOPS.replace(nb.BOX_LOOPS_STUB, nb.SOLUTION_BOX_LOOPS)) == ["0.28"]
     assert f"{window.mean():.2f}" == "0.28"
 
 
@@ -354,9 +355,9 @@ def test_the_krita_port_is_given_and_one_task_copies_it():
     cells = code_cells()
     assert not [c for c in cells if "TODO" in c and "def apply" in c]
     text = markdown_text()
-    assert text.count("### 🎯 Úkol") == 2 and text.count("### 🎯 Bonus: bilaterální filtr") == 1
+    assert text.count("### 🎯 Úkol") == 3 and text.count("### 🎯 Bonus: bilaterální filtr") == 1
     assert "Doma" not in text
-    assert "## 6. Do Krity" in text and "Úkol 2: filtr v Kritě" in text
+    assert "## 6. Do Krity" in text and "Úkol 3: filtr v Kritě" in text
     assert "TITLE = \"Blur and sharpen\"" in text
     assert "def apply" in nb.SOLUTION_APPLY and "def blur" in nb.SOLUTION_BLUR_NP
     assert any("sara.live(apply, PARAMS" in c for c in cells)
@@ -379,12 +380,13 @@ def test_every_task_is_preceded_by_its_formula():
 def test_the_tasks_come_in_order_and_sobel_is_not_one():
     text = markdown_text()
     heads = re.findall(r"^### 🎯 (.*?):", text, flags=re.M)
-    assert heads == ["Úkol 1", "Úkol 2", "Bonus"]
+    assert heads == ["Úkol 1", "Úkol 2", "Úkol 3", "Bonus"]
+    assert text.index("Úkol 1: průměr dvěma cykly") < text.index("### Za okrajem obrázku")
     sections = re.findall(r"^## (.*)$", text, flags=re.M)
     assert sections == ["Cíl lekce", "Jak byste to udělali?", "1. Rozmazání", "2. Konvoluce",
                         "3. Gauss ve dvou průchodech", "4. Hrany", "5. Zaostření", "6. Do Krity",
                         "7. Rozmazání, které nechá hrany (bonus)", "Nepovinné: sdílená paměť a druhá derivace", "Shrnutí"]
-    assert "Úkol 3" not in text and not hasattr(nb, "SOLUTION_SOBEL") and not hasattr(nb, "BLUR_X")
+    assert "Úkol 4" not in text and "úkolu 1" not in text and not hasattr(nb, "SOLUTION_SOBEL") and not hasattr(nb, "BLUR_X")
     cells = code_cells()
     first = cells.index(nb.PASS)
     assert cells[first + 1:first + 3] == [nb.SECOND_PASS, nb.BENCH]     # one kernel, rerun, then timed

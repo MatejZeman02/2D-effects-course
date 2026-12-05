@@ -425,6 +425,16 @@ w = np.full((3, 3), 1 / 9)
 print(f"{np.sum(w * f):.2f}")                # times element by element, then summed
 print(f"{w.ravel() @ f.ravel():.2f}")        # the dot product of the two as vectors of nine numbers"""
 
+# Task 1: the same mean in plain Python, two loops over the window.
+BOX_LOOPS_STUB = """\
+# TODO: two loops over the window, j for the neighbour's row and i for its column, each from -1 to 1,
+#       each adding the neighbour's weight times its value to g"""
+
+SOLUTION_BOX_LOOPS = """\
+for j in range(-1, 2):          # the neighbour's row, -1 above the pixel and 1 below
+    for i in range(-1, 2):      # its column, -1 left and 1 right
+        g += w[1 + j][1 + i] * f[1 + j][1 + i]"""
+
 BOX_LOOPS = """\
 # The same in plain Python, the way a kernel computes its pixel on the GPU: two loops over the window.
 f = [[0.1, 0.1, 0.1],
@@ -435,9 +445,7 @@ w = [[1 / 9, 1 / 9, 1 / 9],
      [1 / 9, 1 / 9, 1 / 9]]
 
 g = 0.0
-for j in range(-1, 2):          # the neighbour's row, -1 above the pixel and 1 below
-    for i in range(-1, 2):      # its column, -1 left and 1 right
-        g += w[1 + j][1 + i] * f[1 + j][1 + i]
+""" + BOX_LOOPS_STUB + """
 print(f"{g:.2f}")"""
 
 # Section 4's Sobel of one pixel by hand, the pixel of sobel_window.png.
@@ -1049,10 +1057,24 @@ Okno se posune na každý pixel a pixel dostane průměr svého okna. Pro pixel 
 code(BOX_NUMPY)
 
 md(r"""
-Totéž dvěma cykly v čistém Pythonu. Tak počítá kernel na GPU, každé vlákno pro svůj pixel:
+### 🎯 Úkol 1: průměr dvěma cykly
+
+Spočítejte totéž dvěma cykly v čistém Pythonu. Tak počítá kernel na GPU, každé vlákno pro svůj pixel. Výsledek má vyjít jako z NumPy, 0.28.
+
+<details><summary>💡 Nápověda</summary>
+
+1. Vnější cyklus `for j in range(-1, 2)` jde přes řádky okna, vnitřní `for i in range(-1, 2)` přes sloupce.
+2. Pixel uprostřed má v seznamech index 1, soused s posunem $(i, j)$ je proto `f[1 + j][1 + i]`.
+3. Ke `g` přičtěte váhu souseda krát jeho hodnotu.
+</details>
+
+<details><summary>🔑 Řešení</summary>
+
+""" + answer(SOLUTION_BOX_LOOPS) + r"""
+</details>
 """)
 
-code(BOX_LOOPS)
+code(BOX_LOOPS, solve=[(BOX_LOOPS_STUB, SOLUTION_BOX_LOOPS)])
 
 md(r"""
 Čtverec ale sahá po úhlopříčce dál než do strany. Šikmá hrana se proto rozmaže víc než rovná, v obrázku nahoře má pět mezistupňů a rovná by měla tři. Jasný bod se rozmaže do čtverce, ne do kruhu jako objektivem:
@@ -1113,7 +1135,7 @@ Průměr okolí ze sekce 1 je konvoluce s jádrem, jehož váhy jsou všechny $1
 Mínus otočí jádro o 180°: váha $w(1, 0)$ patří sousedovi vlevo. Díky tomu je konvoluce komutativní, $f * g = g * f$, a asociativní, což využije sekce 3. Stejný součet s $f(x + i,\, y + j)$ se jmenuje korelace (*correlation*). Souměrná jádra, jako průměr nebo Gauss, vyjdou oběma způsoby stejně.
 </details>
 
-### 🎯 Úkol 1: konvoluce
+### 🎯 Úkol 2: konvoluce
 
 Napište konvoluci podle vzorce výše. Poloměr jádra $r$ vrací `reach()`, váhu $w(i, j)$ funkce `weight(i, j)`, už vydělenou součtem všech vah. Soused $f(x - i,\, y - j)$ je `src[at - ivec2(i, j)]`. Nedokončený kernel vrací původní pixel.
 
@@ -1416,7 +1438,7 @@ Kernel počítá jeden pixel, NumPy celé pole najednou. Tím se liší hlavně 
 
 </details>
 
-### 🎯 Úkol 2: filtr v Kritě
+### 🎯 Úkol 3: filtr v Kritě
 
 V `krita/pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as np` obsahem prvních dvou buněk této sekce a nastavte `TITLE = "Blur and sharpen"`. Vyzkoušejte filtr v Kritě na vlastní fotce a porovnejte rychlost s Gaussovým rozmazáním, které má Krita vestavěné.
 
@@ -1533,7 +1555,7 @@ S krokem jednoho pixelu, $h = 1$, je to jádro $(1\;\,{-2}\;\,1)$. Ve 2D se druh
 
 $$\nabla^2 \approx \begin{pmatrix} 0 & 1 & 0 \\ 1 & -4 & 1 \\ 0 & 1 & 0 \end{pmatrix}$$
 
-Jádro hran `-1 -1 / -1 8` z mřížky v úkolu 1 je záporný Laplace, který bere i sousedy na úhlopříčkách. Výchozí jádro mřížky, zaostření, je identita minus Laplace:
+Jádro hran `-1 -1 / -1 8` z mřížky v úkolu 2 je záporný Laplace, který bere i sousedy na úhlopříčkách. Výchozí jádro mřížky, zaostření, je identita minus Laplace:
 
 $$\begin{pmatrix} 0 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 0 \end{pmatrix} - \begin{pmatrix} 0 & 1 & 0 \\ 1 & -4 & 1 \\ 0 & 1 & 0 \end{pmatrix} = \begin{pmatrix} 0 & -1 & 0 \\ -1 & 5 & -1 \\ 0 & -1 & 0 \end{pmatrix}$$
 
@@ -1545,7 +1567,7 @@ Maska neostrosti ze sekce 5 je také identita minus Laplace, jen ve větším m�
 
 $$\text{blur}(f) \approx f + \frac{\sigma^2}{2}\,\nabla^2 f, \qquad f + a\,(f - \text{blur}(f)) \approx f - a\,\frac{\sigma^2}{2}\,\nabla^2 f$$
 
-Zvolte v úkolu 1 jádro `Own grid` se `spread` 1 a zadejte do mřížky Laplaceovo jádro, `0 1 / 1 -4`. Vrstva je skoro celá černá, protože součet vah je 0 a každá plocha zčerná. Svítí jen tmavá strana hran, kde je druhá derivace kladná, a jemná textura. Na světlé straně hran je výsledek záporný a obrazovka ho ukáže jako černou. Nakonec vraťte do mřížky zaostření, `0 -1 / -1 5`.
+Zvolte v úkolu 2 jádro `Own grid` se `spread` 1 a zadejte do mřížky Laplaceovo jádro, `0 1 / 1 -4`. Vrstva je skoro celá černá, protože součet vah je 0 a každá plocha zčerná. Svítí jen tmavá strana hran, kde je druhá derivace kladná, a jemná textura. Na světlé straně hran je výsledek záporný a obrazovka ho ukáže jako černou. Nakonec vraťte do mřížky zaostření, `0 -1 / -1 5`.
 </details>
 """)
 
