@@ -259,10 +259,17 @@ def test_the_goal_is_the_solution(blurry, solved):
     namespace_ = {"np": np, "sara": Sara}
     exec(nb.GOAL, namespace_)
     assert called["source"] == "car_blur" and called["target"] == "Goal"
-    assert called["params"] == solved["PARAMS"]
+    assert called["params"] == {**solved["PARAMS"], "mode": nb.GOAL_EXTRA + MODES}
     for mode in MODES:
         values = {"mode": mode, "sigma": 2.5, "length": 15, "angle": -20, "noise": 0.02}
         assert np.array_equal(called["apply"](blurry, **values), solved["apply"](blurry, **values)), mode
+    values = {"sigma": 2.5, "length": 15, "angle": -20, "noise": 0.02}
+    assert np.array_equal(called["apply"](blurry.copy(), mode="Original", **values), blurry)
+    shown = called["apply"](blurry.copy(), mode="Spectrum", **values)
+    assert shown.shape == blurry.shape and shown.dtype == np.float32
+    assert np.array_equal(shown[..., 0], shown[..., 2]) and np.array_equal(shown[..., 3], blurry[..., 3])
+    h, w = blurry.shape[:2]
+    assert shown[h // 2, w // 2, 0] == shown[..., 0].max() == 1          # zero frequency in the middle
 
 
 def test_the_pictures_exist():

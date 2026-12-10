@@ -272,12 +272,25 @@ def apply(img, mode, sigma, length, angle, noise):
 KRITA_HELPERS = "\n\n\n".join([CONVERT_NP, SOLUTION_GAUSSIAN, MOTION_NP, SOLUTION_FILTER, SOLUTION_WIENER])
 
 # The goal runs the finished filter inside a function, so the student's own half-written
-# gaussian_filter and wiener keep their names in the notebook.
+# gaussian_filter and wiener keep their names in the notebook. Its menu starts with the
+# blurred photo as it is and its spectrum, which section 5's filter does not have.
+GOAL_EXTRA = ["Original", "Spectrum"]
+GOAL_SHOWN = '''\
+def shown(img, mode, **params):
+    """The photo as it is, its spectrum, or the filter."""
+    if mode == "Original":
+        return img
+    if mode == "Spectrum":
+        m = np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(img[..., :3].mean(axis=2)))))
+        out = img.copy()
+        out[..., :3] = (m / m.max())[..., None]
+        return out
+    return apply(img, mode, **params)'''
 _FLAT_GOAL = lesson_writer.used_only(KRITA_HELPERS + "\n\n\n" + PARAMS_NP + "\n\n\n" + APPLY_NP, keep=("apply", "PARAMS"))
 GOAL = ("# The filter of section 5, hidden because you write it yourself.\n"
         "def _goal():\n"
-        + textwrap.indent(_FLAT_GOAL, "    ")
-        + "\n\n    return apply, PARAMS\n\n\n"
+        + textwrap.indent(_FLAT_GOAL + "\n\n\n" + GOAL_SHOWN, "    ")
+        + f'\n\n    return shown, {{**PARAMS, "mode": {GOAL_EXTRA!r} + PARAMS["mode"]}}\n\n\n'
         + '_apply, _params = _goal()\nsara.live(_apply, _params, source="car_blur", target="Goal")')
 
 # --- The interactive pictures ---------------------------------------------------
@@ -1014,7 +1027,7 @@ md(r"""
 | `np.abs(F)`, `F.real`, `np.conj(F)` | absolutní hodnota, reálná část a komplexně sdružené číslo, po prvcích | 1, 3, 4 |
 | `np.log1p(x)` | $\ln(1 + x)$ po prvcích | 1 |
 | `1j` | imaginární jednotka | 7 |
-| `np.fft.fftfreq(n)` | frekvence `n` koeficientů v pořadí, v jakém je vrací `np.fft.fft2` | 1, 3 |
+| `np.fft.fftfreq(n)` | frekvence `n` koeficientů v pořadí, v jakém je vrací `np.fft.fft2` | 2, 3 |
 
 </details>
 """)
@@ -1147,15 +1160,6 @@ NumPy spočítá transformaci funkcí `np.fft.fft2` algoritmem FFT (*fast Fourie
 
 @img(fftshift.png, 900, Pořadí koeficientů z np.fft.fft2 s nulovou frekvencí v rohu a po np.fft.fftshift s nulovou frekvencí uprostřed, na schématu a na spektru fotky)
 
-Buňka níže to ukáže na osmi koeficientech. `np.fft.fftfreq(8)` vypíše, jakou frekvenci má který index pole z `np.fft.fft2`, v periodách na pixel. Po `fftshift` jdou frekvence po řadě od nejzápornější přes nulu uprostřed ke kladným.
-""")
-
-code("""
-print("order of np.fft.fft2: ", np.fft.fftfreq(8))
-print("after np.fft.fftshift:", np.fft.fftshift(np.fft.fftfreq(8)))
-""")
-
-md(r"""
 Velikosti koeficientů se liší o mnoho řádů. Koeficient nulové frekvence je součet všech pixelů, koeficienty jemných detailů bývají tisíckrát menší. Spektrum se proto kreslí v logaritmu, $\ln(1 + |F|)$. Jednička uvnitř drží nulu na nule, $\ln(1 + 0) = 0$, a logaritmus nuly by byl minus nekonečno.
 
 ### 🎯 Úkol 1: spektrum
