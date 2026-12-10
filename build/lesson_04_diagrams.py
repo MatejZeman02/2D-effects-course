@@ -29,7 +29,7 @@ GREY = "#6B6B6B"
 N = nb.SIDE
 
 space = {"np": np}
-for source in (nb.HELPERS_NP, nb.SOLUTION_SPECTRUM, nb.SOLUTION_GAUSSIAN, nb.MOTION_NP, nb.SOLUTION_FILTER,
+for source in (nb.HELPERS_NP, nb.SOLUTION_SPECTRUM, nb.GAUSSIAN_NP, nb.MOTION_NP, nb.SOLUTION_FILTER,
                nb.SOLUTION_WIENER):
     exec(source, space)
 srgb_to_linear, linear_to_srgb, lightness = space["srgb_to_linear"], space["linear_to_srgb"], space["lightness"]
@@ -288,6 +288,29 @@ def shift_layout():
     save(fig, "fftshift.png")
 
 
+def kernel_shift():
+    """gaussian_filter's steps on a small picture: the kernel, stretched to the picture with its centre in
+    the middle, and after ifftshift with its centre at pixel [0, 0]."""
+    sigma, n = 5.0, 64
+    r = int(np.ceil(4 * sigma))
+    d = np.arange(-r, r + 1)
+    kernel = np.exp(-(d[:, None] ** 2 + d[None, :] ** 2) / (2 * sigma ** 2))
+    stretched = np.zeros((n, n))
+    stretched[n // 2 - r:n // 2 + r + 1, n // 2 - r:n // 2 + r + 1] = kernel
+    fig, axes = plt.subplots(1, 3, figsize=(11, 4.3), gridspec_kw={"wspace": 0.14})
+    for ax, a, title, centre in [(axes[0], kernel, f"jádro {2 * r + 1} × {2 * r + 1} (zvětšené)", (r, r)),
+                                 (axes[1], stretched, f"roztažené na obrázek {n} × {n}", (n // 2, n // 2)),
+                                 (axes[2], np.fft.ifftshift(stretched), "po np.fft.ifftshift", (0, 0))]:
+        ax.imshow(a, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        bare(ax)
+        ax.scatter([centre[0] - 0.5 if centre == (0, 0) else centre[0]],
+                   [centre[1] - 0.5 if centre == (0, 0) else centre[1]], s=70, color=ORANGE, zorder=3, clip_on=False)
+        ax.set_title(title, fontsize=12)
+    axes[2].annotate("střed jádra v pixelu [0, 0]", xy=(-0.5, -0.5), xytext=(18, 30), fontsize=11, color=ORANGE,
+                     arrowprops=dict(arrowstyle="-", color=ORANGE, lw=1.2))
+    save(fig, "kernel_ifftshift.png")
+
+
 def convolution():
     """The convolution theorem: a blur in the picture is a product in the spectrum."""
     sigma = 6.0
@@ -296,7 +319,7 @@ def convolution():
     kernel = np.exp(-(x ** 2 + y ** 2) / (2 * sigma ** 2))
     blurred = filter_fft(photo, gaussian_filter(N, N, sigma))
     F = np.fft.fftshift(np.fft.fft2(photo))
-    H = np.fft.fftshift(gaussian_filter(N, N, sigma))
+    H = np.fft.fftshift(gaussian_filter(N, N, sigma)).real    # real, the kernel being symmetric
     top = np.log1p(np.abs(F)).max()                         # one scale for both spectra
     fig, axes = plt.subplots(2, 3, figsize=(11, 7.6), gridspec_kw={"hspace": 0.14, "wspace": 0.34})
     grey(axes[0, 0], photo)
@@ -404,6 +427,7 @@ def main():
     spectrum_shape()
     spectrum_anatomy()
     shift_layout()
+    kernel_shift()
     convolution()
     wiener_curves()
     Image.fromarray(blurred_photo(load("car.png"))).save(OUT / "car_blur.png", optimize=True)

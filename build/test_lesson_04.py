@@ -56,7 +56,7 @@ def defaults():
 
 @pytest.fixture(scope="module")
 def solved():
-    return namespace(nb.HELPERS_NP, nb.SOLUTION_SPECTRUM, nb.SOLUTION_GAUSSIAN, nb.MOTION_NP,
+    return namespace(nb.HELPERS_NP, nb.SOLUTION_SPECTRUM, nb.GAUSSIAN_NP, nb.MOTION_NP,
                      nb.SOLUTION_FILTER, nb.SOLUTION_WIENER, nb.PARAMS_NP, nb.APPLY_NP)
 
 
@@ -117,19 +117,25 @@ def test_two_passes_with_whole_turns_dropped_are_the_dft(photo, solved):
 
 
 def test_gaussian_filter_is_the_spectrum_of_the_kernels_weights(solved):
-    """H is 1 at zero frequency and the DFT of the weights the blur kernel sums, to a thousandth."""
+    """H is 1 at zero frequency, the DFT of the weights the blur kernel sums, and close to the Gaussian's formula."""
     H = solved["gaussian_filter"](N, N, 3.0)
-    assert H.shape == (N, N) and H[0, 0] == 1 and H.min() > 0
+    assert H.shape == (N, N) and np.isclose(H[0, 0], 1) and np.abs(H.imag).max() < 1e-12
     d = np.minimum(np.arange(N), N - np.arange(N))         # distance to pixel 0, around the edge
     weights = np.exp(-(d[:, None] ** 2 + d[None, :] ** 2) / (2 * 3.0 ** 2))
     weights[np.maximum(d[:, None], d[None, :]) > 12] = 0    # the kernel's square of 4 sigma
-    assert np.abs(np.fft.fft2(weights / weights.sum()).real - H).max() < 1e-3
-    # a picture that is not square: rows and columns each get their own frequencies, minus and plus alike
-    tall = solved["gaussian_filter"](64, 48, 2.0)
-    assert tall.shape == (64, 48)
-    assert np.isclose(tall[1, 0], np.exp(-2 * np.pi ** 2 * 4.0 / 64 ** 2))
-    assert np.isclose(tall[0, 1], np.exp(-2 * np.pi ** 2 * 4.0 / 48 ** 2))
-    assert np.allclose(tall, tall[(-np.arange(64)) % 64][:, (-np.arange(48)) % 48])
+    assert np.abs(np.fft.fft2(weights / weights.sum()) - H).max() < 1e-12
+    f = np.fft.fftfreq(N)
+    formula = np.exp(-2 * np.pi ** 2 * 3.0 ** 2 * (f[:, None] ** 2 + f[None, :] ** 2))
+    assert np.abs(formula - H).max() < 1e-3
+    # a picture that is not square, odd or even: the centre ends at pixel [0, 0] all the same
+    for h, w in ((64, 48), (65, 47)):
+        tall = solved["gaussian_filter"](h, w, 2.0)
+        assert tall.shape == (h, w) and np.abs(tall.imag).max() < 1e-12
+        assert np.isclose(tall[1, 0], np.exp(-2 * np.pi ** 2 * 4.0 / h ** 2), atol=1e-4)
+        assert np.isclose(tall[0, 1], np.exp(-2 * np.pi ** 2 * 4.0 / w ** 2), atol=1e-4)
+    # a picture smaller than the kernel gets a kernel cut to its size, not an error
+    small = solved["gaussian_filter"](20, 30, 8.0)
+    assert small.shape == (20, 30) and np.isclose(small[0, 0], 1)
 
 
 def test_filter_fft_matches_the_blur_kernel(photo, solved):
@@ -220,19 +226,14 @@ def test_the_blurred_photo_is_the_lessons_blur(photo):
 
 
 def test_unfinished_cells_are_harmless(photo, defaults):
-    space = namespace(nb.HELPERS_NP, nb.SPECTRUM_GIVEN, nb.GAUSSIAN_GIVEN, nb.FILTER_GIVEN, nb.WIENER_GIVEN,
+    space = namespace(nb.HELPERS_NP, nb.SPECTRUM_GIVEN, nb.GAUSSIAN_NP, nb.FILTER_GIVEN, nb.WIENER_GIVEN,
                       nb.MOTION_NP, nb.PARAMS_NP, nb.APPLY_NP)
     black = space["spectrum"](np.fft.fft2(photo[..., 0]))
     assert black.shape == (N, N, 4) and np.all(black[..., :3] == 0) and np.all(black[..., 3] == 1)
-    assert np.all(space["gaussian_filter"](N, N, 3.0) == 1)
     channel = photo[..., 1]
-    H = space["gaussian_filter"](N, N, 3.0)
+    H = space["gaussian_filter"](N, N, 3.0)                  # given, not a task
     assert np.array_equal(space["filter_fft"](channel, H), channel)
     assert np.array_equal(space["wiener"](channel, H, 1e-4), channel)
-    # the given inverse filter with the unfinished H shows the photo it was given
-    lin = space["srgb_to_linear"](photo[..., :3])
-    H = space["gaussian_filter"](N, N, nb.BLUR_SIGMA)
-    assert np.allclose(np.fft.ifft2(np.fft.fft2(lin[..., 0]) / H).real, lin[..., 0], atol=1e-6)
 
 
 def test_the_solution_runs(blurry, defaults, solved):

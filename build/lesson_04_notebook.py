@@ -191,18 +191,17 @@ dots = np.argwhere(np.abs(F) > 1000)                # the coefficients that are 
 print("dots (u, v):", ((dots[:, ::-1] + 256) % 512 - 256).tolist())    # argwhere answers (row, column), index N - k is frequency -k
 doc.new_layer("Wave spectrum", spectrum(F)).show()'''
 
-GAUSSIAN_GIVEN = '''\
+# Given, not a task: the kernel of lesson 3 stretched to the picture's size and moved by ifftshift.
+GAUSSIAN_NP = '''\
 def gaussian_filter(h, w, sigma):
     """H of a Gaussian blur of sigma pixels, (h, w), its frequencies in np.fft.fft2's order."""
-    # TODO: exp(-2 pi^2 sigma^2 (fx^2 + fy^2)) with the frequencies from np.fft.fftfreq
-    return np.ones((h, w))'''
-
-SOLUTION_GAUSSIAN = '''\
-def gaussian_filter(h, w, sigma):
-    """H of a Gaussian blur of sigma pixels, (h, w), its frequencies in np.fft.fft2's order."""
-    fy = np.fft.fftfreq(h)[:, None]
-    fx = np.fft.fftfreq(w)[None, :]
-    return np.exp(-2 * np.pi ** 2 * sigma ** 2 * (fx ** 2 + fy ** 2))'''
+    r = min(int(np.ceil(4 * sigma)), (min(h, w) - 1) // 2)     # 4 sigma, as the kernel, at most half the picture
+    d = np.arange(-r, r + 1)
+    kernel = np.exp(-(d[:, None] ** 2 + d[None, :] ** 2) / (2 * sigma ** 2))
+    kernel /= kernel.sum()                                       # the weights of lesson 3, (2r + 1, 2r + 1)
+    stretched = np.zeros((h, w))                                 # the kernel in the middle of a picture of zeros
+    stretched[h // 2 - r:h // 2 + r + 1, w // 2 - r:w // 2 + r + 1] = kernel
+    return np.fft.fft2(np.fft.ifftshift(stretched))              # its centre moved to the corner, to pixel [0, 0]'''
 
 FILTER_GIVEN = '''\
 def filter_fft(channel, H):
@@ -269,7 +268,7 @@ def apply(img, mode, sigma, length, angle, noise):
     return out'''
 
 # What the Krita section's first cell holds besides the lesson's own helpers: the finished functions.
-KRITA_HELPERS = "\n\n\n".join([CONVERT_NP, SOLUTION_GAUSSIAN, MOTION_NP, SOLUTION_FILTER, SOLUTION_WIENER])
+KRITA_HELPERS = "\n\n\n".join([CONVERT_NP, GAUSSIAN_NP, MOTION_NP, SOLUTION_FILTER, SOLUTION_WIENER])
 
 # The goal runs the finished filter inside a function, so the student's own half-written
 # gaussian_filter and wiener keep their names in the notebook. Its menu starts with the
@@ -1024,6 +1023,7 @@ md(r"""
 |---|---|---|
 | `np.fft.fft2(a)`, `np.fft.ifft2(F)` | dvourozměrná Fourierova transformace a zpětná transformace | 1, 3 |
 | `np.fft.fftshift(F)` | přesune nulovou frekvenci doprostřed pole | 1 |
+| `np.fft.ifftshift(a)` | opak `fftshift`, přesune střed pole do levého horního rohu | 3 |
 | `np.abs(F)`, `F.real`, `np.conj(F)` | absolutní hodnota, reálná část a komplexně sdružené číslo, po prvcích | 1, 3, 4 |
 | `np.log1p(x)` | $\ln(1 + x)$ po prvcích | 1 |
 | `1j` | imaginární jednotka | 7 |
@@ -1416,26 +1416,39 @@ Kernel níže rozmaže fotku přímo, váženým součtem okolí v lineárním R
 code(BLUR_GPU)
 
 md(r"""
-### 🎯 Úkol 2: Gauss ve frekvencích
+### Jádro ve spektru
 
-Napište `gaussian_filter(h, w, sigma)`, pole $H$ podle vzorce výše tvaru (h, w) s frekvencemi ve stejném pořadí, v jakém je vrací `np.fft.fft2`, a `filter_fft(channel, H)`, která kanál vynásobí $H$ ve spektru:
+Kernel výše sčítá okolí s vahami Gaussova jádra z lekce 3, čtverec o straně $2r + 1$ pixelů, $r = \lceil 4\sigma \rceil$. Podle věty o konvoluci stačí totéž jádro převést do spektra a spektrum fotky jím vynásobit. Násobí se koeficient po koeficientu, takže spektrum jádra musí mít tvar spektra fotky. Jádro se proto nejdřív **roztáhne** na velikost fotky: položí se doprostřed pole nul.
+
+`np.fft.fft2` ale počítá polohy od levého horního rohu, pixel [0, 0] je posun o nula. Jádro se středem uprostřed by fotku rozmazalo a navíc posunulo o půl obrázku. `np.fft.ifftshift` přesune střed pole do rohu, opačně než `fftshift` u spektra, a čtvrtiny jádra skončí ve čtyřech rozích. Teprve z tohoto pole spočítá `np.fft.fft2` spektrum jádra $H$.
+
+@img(kernel_ifftshift.png, 900, Gaussovo jádro, totéž jádro uprostřed pole nul velikosti obrázku a po np.fft.ifftshift rozdělené do čtyř rohů)
+
+Funkce `gaussian_filter` udělá všechny tři kroky. Buňku stačí spustit.
+""")
+
+code(GAUSSIAN_NP)
+
+md(r"""
+### 🎯 Úkol 2: rozmazání násobením
+
+Napište `filter_fft(channel, H)`, která kanál převede do spektra, vynásobí ho $H$ a převede zpátky:
 
 $$g = \mathcal{F}^{-1}\bigl\{\mathcal{F}\{f\} \cdot H\bigr\}$$
 
 <details><summary>💡 Nápověda</summary>
 
-1. Frekvence v periodách na pixel dá `np.fft.fftfreq(n)`.
-2. Frekvence řádků udělejte sloupcem tvaru (h, 1) a frekvence sloupců řádkem tvaru (1, w), jako polohy v lekci o šumu. NumPy z nich spočítá celé pole.
-3. `filter_fft`: transformace, násobení $H$, zpětná transformace `np.fft.ifft2`. Výsledek je komplexní s imaginární částí skoro nulovou, vraťte `.real`.
+1. Spektrum kanálu dá `np.fft.fft2(channel)` a `*` násobí dvě pole stejného tvaru prvek po prvku.
+2. Zpátky převede `np.fft.ifft2`. Výsledek je komplexní s imaginární částí skoro nulovou, vraťte `.real`.
 </details>
 
 <details><summary>🔑 Řešení</summary>
 
-""" + answer(SOLUTION_GAUSSIAN + "\n\n\n" + SOLUTION_FILTER) + r"""
+""" + answer(SOLUTION_FILTER) + r"""
 </details>
 """)
 
-code(GAUSSIAN_GIVEN + "\n\n\n" + FILTER_GIVEN, solve=[(GAUSSIAN_GIVEN, SOLUTION_GAUSSIAN), (FILTER_GIVEN, SOLUTION_FILTER)])
+code(FILTER_GIVEN, solve=[(FILTER_GIVEN, SOLUTION_FILTER)])
 
 md(r"""
 Buňka rozmaže fotku přes spektrum a zapíše ji do vrstvy `Blur FFT`, která má vypadat jako `Blur GPU`. Pokud jste posuvníkem kernelu hýbali, nastavte `sigma` v buňce na jeho hodnotu.
@@ -1450,7 +1463,7 @@ doc.new_layer("Blur FFT", blurred).show()
 """)
 
 md(r"""
-Kernel sčítá okolí do vzdálenosti $4\sigma$ a vzorkuje Gauss po pixelech, $H$ je spektrum Gaussovy křivky bez useknutí, proto se vrstvy nepatrně liší.
+Vrstvy vyjdou stejně, až na zaokrouhlení: $H$ je spektrum právě těch vah, které sčítá kernel.
 
 <details><summary>❓ Otázka: proč ztmavl horní okraj rozmazané fotky?</summary>
 
@@ -1473,7 +1486,7 @@ Kernel sčítá čtverec o straně $2 \cdot 4\sigma + 1$ pixelů, takže jeho č
 md(r"""
 ## 4. Wienerova dekonvoluce
 
-Rozmazání je ve spektru násobení číslem $H$, a tak by se mělo dát vrátit dělením. Fotka `car_blur` je fotka `car` rozmazaná Gaussem se $\sigma = 2$ v lineárním RGB, s okraji dokola, a uložená v osmi bitech na kanál. Zkusme to naivně: buňka spektrum rozmazaného auta vydělí $H$ z úkolu 2.
+Rozmazání je ve spektru násobení číslem $H$, a tak by se mělo dát vrátit dělením. Fotka `car_blur` je fotka `car` rozmazaná Gaussem se $\sigma = 2$ v lineárním RGB, s okraji dokola, a uložená v osmi bitech na kanál. Zkusme to naivně: buňka spektrum rozmazaného auta vydělí $H$ z `gaussian_filter`.
 """)
 
 code(f"""
