@@ -163,6 +163,12 @@ def test_kuwahara_keeps_a_clean_edge():
     assert np.allclose(out, img[..., :3], atol=1e-6)
 
 
+def test_kuwahara_measures_calm_in_oklab_lightness():
+    """The quadrant's variance is of OKLab L, in the kernel's solution and in the picture's NumPy."""
+    assert "float l = linear_srgb_to_oklab(c).x" in nb.SOLUTION_QUADRANT and "import oklab_color_space" in nb.KUWAHARA
+    assert "0.7152" not in nb.KUWAHARA + nb.SOLUTION_QUADRANT
+
+
 def test_four_kernel_tasks_have_stubs_and_solutions():
     """DoG, XDoG, Kuwahara's quadrant and the screen dot: each student cell holds its stub, the solved copy its solution."""
     tasks = [c for c in nb.cells if c.get("solution")]
@@ -273,10 +279,26 @@ def test_the_solution_runs(photo, defaults, solved):
     assert np.array_equal(lines[..., 0], lines[..., 2])
 
 
+def test_a_pixel_kernel_with_a_second_image_has_no_halo():
+    """Sara 1.0.0-alpha.1 reads a pixel kernel's further images shifted by the halo, so such a cell
+    asks for none, and its own reads of src stay on the canvas."""
+    for cell in code_cells():
+        if not cell.startswith("%%gmacs") or "def pixel(" not in cell:
+            continue
+        further = re.findall(r"^image (\w+): readonly", cell, re.M)
+        if not further:
+            continue
+        first = cell.splitlines()[0]
+        assert first.endswith(" halo=0"), first
+        for name in further:
+            assert f" {name}=" in first, f"{first} binds no layer to {name}"
+        assert set(re.findall(r"src\[(\w+)\]", cell)) <= {"at", "q"} and "clamp(p, ivec2(0), SIZE - 1)" in cell, first
+
+
 def test_the_goal_is_a_gmacs_kernel_with_the_same_styles(solved):
     """The hidden Goal cell is one fast kernel, not the NumPy filter, and offers the NumPy styles."""
     lines = nb.GOAL.splitlines()
-    assert lines[0] == '%%gmacs "chelsea" -> "Goal" strokes=hatch_strokes'
+    assert lines[0] == '%%gmacs "chelsea" -> "Goal" strokes=hatch_strokes halo=0'
     assert "sara.live" not in nb.GOAL and "import numpy" not in nb.GOAL
     drop = re.search(r'uniform int style: hint_enum\(([^)]*)\) = 0', nb.GOAL)
     assert drop, "the styles are a drop-down that opens on the first"

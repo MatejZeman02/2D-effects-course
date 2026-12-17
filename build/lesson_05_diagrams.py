@@ -174,7 +174,7 @@ def toon_steps(img, L):
 def kuwahara_numpy(img, r):
     """The notebook's check cell, as a function."""
     lin = srgb_to_linear(img[..., :3])
-    lum = lin @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lum = lightness(img)                     # OKLab L, the lightness the notebook's quadrant reads
     h, w = lum.shape
     P = np.pad(lin, ((r, r), (r, r), (0, 0)), mode="edge")
     Q = np.pad(lum, r, mode="edge")

@@ -152,7 +152,7 @@ def toon():
     dst[pixel] = vec4(linear_srgb_to_srgb(rgb), 1.0)"""
 
 QUADRANT_STUB = """\
-    # TODO: the mean colour of the (radius + 1)^2 pixels, and the variance of their luminance
+    # TODO: the mean colour of the (radius + 1)^2 pixels, and the variance of their OKLab lightness
     return vec4(srgb_to_linear_srgb(src[at].rgb), 1.0)"""
 
 SOLUTION_QUADRANT = """\
@@ -162,7 +162,7 @@ SOLUTION_QUADRANT = """\
     for dy in range_inclusive(0, radius):
         for dx in range_inclusive(0, radius):
             vec3 c = srgb_to_linear_srgb(src[at + towards * ivec2(dx, dy)].rgb)
-            float l = dot(c, vec3(0.2126, 0.7152, 0.0722))
+            float l = linear_srgb_to_oklab(c).x
             total += c
             s1 += l
             s2 += l * l
@@ -172,13 +172,14 @@ SOLUTION_QUADRANT = """\
 KUWAHARA = f"""\
 %%gmacs "chelsea" -> "Kuwahara"
 import linear_srgb_color_space
+import oklab_color_space
 
 uniform int radius: hint_range(1, 8) = {RADIUS}
 
 
 def quadrant(ivec2 at, ivec2 towards) -> vec4:
     \"\"\"The square of side radius + 1 from at towards one corner: its mean colour in linear
-    light, and in .a the variance of its luminance.\"\"\"
+    light, and in .a the variance of its OKLab lightness.\"\"\"
 {QUADRANT_STUB}
 
 
@@ -226,7 +227,7 @@ def layer_ink(vec2 p, float degrees, float amount) -> float:
     return clamp(amount * (1.0 - pen_at(u)), 0.0, 1.0)"""
 
 HATCH = f"""\
-%%gmacs "chelsea" -> "Hatching" strokes=hatch_strokes
+%%gmacs "chelsea" -> "Hatching" strokes=hatch_strokes halo=0
 import linear_srgb_color_space
 import oklab_color_space
 
@@ -735,7 +736,7 @@ def apply(img, style, sigma, p, epsilon, phi, levels, scale, angle, on_photo, ce
 # The goal, one kernel with all four styles. It is not the code the lesson teaches: the blurs and the
 # halftone's colour average sample a few points instead of every pixel, so a slider move stays fast.
 GOAL = f"""\
-%%gmacs "chelsea" -> "Goal" strokes=hatch_strokes
+%%gmacs "chelsea" -> "Goal" strokes=hatch_strokes halo=0
 import linear_srgb_color_space
 import oklab_color_space
 
@@ -940,7 +941,7 @@ md(r"""
 | `tanh(x)` | hyperbolický tangens, plynulý schod od −1 do 1 | 2 |
 | `image lines: readonly` a `lines=XDoG` na prvním řádku | druhý vstup celého kernelu, vrstva `XDoG` pod jménem `lines` | 3 |
 | `int levels` pod `params:` a `levels=5` na prvním řádku | celočíselný parametr celého kernelu a jeho hodnota | 3 |
-| `image strokes: readonly` a `strokes=hatch_strokes` v kernelu s funkcí `pixel` | druhý vstup i v krátkém kernelu | 5 |
+| `image strokes: readonly` a `strokes=hatch_strokes halo=0` v kernelu s funkcí `pixel` | druhý vstup i v krátkém kernelu, s `halo=0` | 5 |
 | `mod(x, y)` | zbytek po dělení, kladný i pro záporné `x`, takže textura se opakuje | 5 |
 | `lin[channel]` | složka vektoru podle čísla, které se spočítá za běhu | 5, 6 |
 | `atan(y, x)` | úhel vektoru $(x, y)$ v radiánech, od −π do π | 7 |
@@ -1211,7 +1212,7 @@ Světlost srsti se mění pixel od pixelu kolem hranice dvou úrovní, a každý
 md(r"""
 ## 4. Kuwahara: fotka jako malba
 
-Kuwaharův filtr z roku 1976 vyhladí plochy a hrany nechá ostré. Kolem pixelu vezme čtyři čtverce, každý s pixelem v jednom rohu. Spočítá v každém průměrnou barvu a rozptyl jasu, a pixel dostane průměr čtverce s **nejmenším rozptylem**, toho nejklidnějšího. U hrany je to čtverec, který leží celý na jedné straně, a hrana se proto nerozmaže. Výsledek vypadá jako olejomalba, s plochými tahy štětce.
+Kuwaharův filtr z roku 1976 vyhladí plochy a hrany nechá ostré. Kolem pixelu vezme čtyři čtverce, každý s pixelem v jednom rohu. Spočítá v každém průměrnou barvu a rozptyl světlosti, a pixel dostane průměr čtverce s **nejmenším rozptylem**, toho nejklidnějšího. U hrany je to čtverec, který leží celý na jedné straně, a hrana se proto nerozmaže. Výsledek vypadá jako olejomalba, s plochými tahy štětce.
 
 @img(kuwahara.png, 900, Čtyři čtverce kolem pixelu na hraně, ten s nejmenším rozptylem zvýrazněný, a výřez fotky před filtrem a po něm)
 
@@ -1221,11 +1222,13 @@ $$\operatorname{var} = \frac{1}{n}\sum l^2 - \Big(\frac{1}{n}\sum l\Big)^2$$
 
 ### 🎯 Úkol 3: Kuwahara
 
-Doplňte funkci `quadrant`. Čtverec má stranu `radius + 1` a vede od `at` ve směru `towards`: pixel `at + towards * ivec2(dx, dy)` pro `dx` a `dy` od 0 do `radius`. Vrací průměrnou barvu v lineárním RGB a ve složce `.a` rozptyl jasu $l = 0.2126\,R + 0.7152\,G + 0.0722\,B$. Funkce `calmer` a `pixel` jsou hotové.
+Doplňte funkci `quadrant`. Čtverec má stranu `radius + 1` a vede od `at` ve směru `towards`: pixel `at + towards * ivec2(dx, dy)` pro `dx` a `dy` od 0 do `radius`. Vrací průměrnou barvu v lineárním RGB a ve složce `.a` rozptyl světlosti $l$, složky L barvy v OKLab, `linear_srgb_to_oklab(c).x`. Funkce `calmer` a `pixel` jsou hotové.
+
+Proč světlost a ne jas z lineárního RGB: jas roste se světlem, ale oko vidí poměry, a tak stejně viditelné zrno dá ve světlých místech mnohem větší rozptyl jasu než ve stínu. Filtr by pak ve stínech skoro nehladil. Světlost OKLab je stupnice, na které jsou stejně velké rozdíly stejně viditelné všude.
 
 <details><summary>💡 Nápověda</summary>
 
-1. Tři součty: barev `total`, jasů `s1` a čtverců jasů `s2`.
+1. Tři součty: barev `total`, světlostí `s1` a čtverců světlostí `s2`.
 2. Barvu převeďte do lineárního RGB hned při čtení.
 3. Počet pixelů je `(radius + 1) * (radius + 1)`, ve `float`.
 </details>
@@ -1272,7 +1275,7 @@ md(r"""
 
 @img(hatch_layers.png, 1000, Jedna vrstva tahů pod prahem světlosti dává ostré skvrny, čtyři otočené vrstvy tahů dají plynulé stínování)
 
-Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `lines` v sekci 3: řádek `image strokes: readonly` a `strokes=hatch_strokes` na prvním řádku buňky. Jde to i v kernelu s funkcí `pixel`. Posuvník `pen` vybírá kanál, tedy texturu.
+Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `lines` v sekci 3: řádek `image strokes: readonly` a `strokes=hatch_strokes` na prvním řádku buňky. Jde to i v kernelu s funkcí `pixel`, jen s `halo=0` na prvním řádku. Krátký kernel v Sáře 1.0.0-alpha.1 čte druhý vstup posunutý o šířku hala z lekce 3, a bez hala je posun nulový. Halo tu stejně není potřeba, protože funkce `light` drží čtení fotky přes `clamp` uvnitř plátna. Posuvník `pen` vybírá kanál, tedy texturu.
 
 Pro vrstvu $i = 0, 1, 2, 3$ kernel udělá tři věci. Tón $L$ je světlost OKLab rozmazaná Gaussem o 2 pixelech, aby inkoust neblikal se zrnem fotky. Vrstva začíná na světlosti $T_i = \text{lightest} - B\,i$, kde $B$ je pásmo tónů jedné vrstvy, a její síla roste od 0 do 1:
 
