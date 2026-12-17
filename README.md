@@ -189,6 +189,8 @@ The unit tests run in plain Python with `python -m pytest krita/tests`.
 > `python build/fill_outputs.py` then runs every solved lesson and copies its
 > outputs into the notebooks, `python build/fill_outputs.py 4` just lesson 4
 > and `python build/fill_outputs.py 4b` its optional notebook.
+> The hatch textures of lesson 5 are made once by `build/lesson_05_strokes.py`
+> from AcerolaFX, as `imgs/5/SOURCES.md` says.
 
 ## Licence
 

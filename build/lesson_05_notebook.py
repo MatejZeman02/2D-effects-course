@@ -25,8 +25,11 @@ SIGMA, K = 1.5, 1.6           # the two blurs, sigma and k sigma
 P, EPSILON, PHI = 20.0, 0.5, 10.0
 LEVELS = 5
 RADIUS = 4                    # Kuwahara's opening radius
-SPACING, ANGLE, THICK, LIGHTEST = 6.0, 45.0, 0.35, 0.75     # the hatching's opening values
-BAND = 0.17                   # the lightness a hatching layer needs to go from nothing to full width
+SCALE, ANGLE, PRESSURE, LIGHTEST = 0.75, 45.0, 1.5, 0.75   # the hatching's opening values
+BAND = 0.17                   # the lightness a hatching layer needs to go from nothing to full ink
+PENS = ("Dense", "Wavy", "Long")  # the hatch textures in imgs/5/hatch_strokes.png, red, green and blue
+BASE = (57.0, 90.0, 45.0)     # the direction of each texture's strokes, as build/lesson_05_strokes.py prints it
+TILE = 512                    # the textures' size
 CELL = 9.0                    # the halftone's opening cell, in pixels
 FLOW_SIGMA, REACH = 3.0, 4.0  # the flow's neighbourhood and the flow DoG's stroke length
 SKETCH_SIGMA, SKETCH_GAIN = 4.0, 3.0
@@ -192,21 +195,55 @@ def pixel(ivec2 at) -> vec4:
     best = calmer(best, quadrant(at, ivec2(1, 1)))
     return vec4(linear_srgb_to_srgb(best.rgb), 1.0)"""
 
-# Hatching, given finished. Four layers of stripes, each darker than the last.
+# Hatching, given finished. Four turned layers of a hand-drawn hatch texture, each from a darker tone than the last.
+_PENS = ", ".join(f'"{name}"' for name in PENS)
+_BASE = ", ".join(f"{degrees:.1f}" for degrees in BASE)
+
+# The hatch textures and the reading of one turned layer, shared by the hatching kernel and the goal,
+# which names its own uniforms: pen picks the texture's channel and scale sizes it.
+HATCH_TEXTURE = f"""\
+# One texel of texture pen, the texture repeating every TILE pixels both ways.
+def texel(vec2 c) -> float:
+    vec4 v = strokes[ivec2(mod(c, TILE))]
+    return v[{{pen}}]
+
+
+# Texture pen at the point u, in its own pixels, between its four nearest texels.
+def pen_at(vec2 u) -> float:
+    vec2 f = u - 0.5
+    vec2 c = floor(f)
+    vec2 t = f - c
+    float top = mix(texel(c), texel(c + vec2(1.0, 0.0)), t.x)
+    float bottom = mix(texel(c + vec2(0.0, 1.0)), texel(c + vec2(1.0, 1.0)), t.x)
+    return mix(top, bottom, t.y)
+
+
+# The ink one layer puts on the pixel at p: texture pen turned so its strokes run along degrees,
+# scale times its size, its ink times amount and at most 1.
+def layer_ink(vec2 p, float degrees, float amount) -> float:
+    float a = radians(BASE[{{pen}}] - degrees)
+    vec2 u = vec2(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y) / {{scale}}
+    return clamp(amount * (1.0 - pen_at(u)), 0.0, 1.0)"""
+
 HATCH = f"""\
-%%gmacs "chelsea" -> "Hatching"
+%%gmacs "chelsea" -> "Hatching" strokes=hatch_strokes
 import linear_srgb_color_space
 import oklab_color_space
 
-uniform float spacing: hint_range(3, 16) = {SPACING}
+image strokes: readonly
+
+uniform int pen: hint_enum({_PENS}) = 0
+uniform float scale: hint_range(0.4, 2) = {SCALE}
 uniform float angle: hint_range(0, 180) = {ANGLE}
-uniform float thick: hint_range(0.1, 0.8) = {THICK}
+uniform float pressure: hint_range(0.5, 3) = {PRESSURE}
 uniform float lightest: hint_range(0.5, 1.2) = {LIGHTEST}
 uniform int under: hint_enum("White paper", "Photo") = 0
 
 const int WHITE_PAPER = 0
 const int PHOTO = 1
 const ivec2 SIZE = ivec2({WIDTH}, {HEIGHT})
+const float TILE = {TILE:.1f}
+const float BASE[3] = float[3]({_BASE})
 const float TURN[4] = float[4](0.0, 90.0, -45.0, 45.0)
 const float BAND = {BAND}
 
@@ -216,7 +253,7 @@ def light(ivec2 p) -> float:
     return linear_srgb_to_oklab(srgb_to_linear_srgb(src[q].rgb)).x
 
 
-# The lightness around a pixel, a Gaussian of 2 pixels, so a stroke's width does not flicker with the grain.
+# The lightness around a pixel, a Gaussian of 2 pixels, so a layer's ink does not flicker with the grain.
 def tone(ivec2 at) -> float:
     float total = 0.0
     float weight = 0.0
@@ -228,13 +265,7 @@ def tone(ivec2 at) -> float:
     return total / weight
 
 
-# How much of the pixel at p one family of stripes covers. The stripes run along the
-# direction degrees, spacing apart, each width pixels wide with a soft edge of one pixel.
-def stripes(vec2 p, float degrees, float width) -> float:
-    float a = radians(degrees)
-    float across = dot(p, vec2(-sin(a), cos(a))) / spacing
-    float distance = abs(fract(across) - 0.5) * spacing
-    return clamp(0.5 * width + 0.5 - distance, 0.0, 1.0) * min(width, 1.0)
+{HATCH_TEXTURE.format(pen="pen", scale="scale")}
 
 
 def pixel(ivec2 at) -> vec4:
@@ -243,7 +274,7 @@ def pixel(ivec2 at) -> vec4:
     float open = 1.0
     for i in range(4):
         float s = clamp((lightest - BAND * float(i) - t) / BAND, 0.0, 1.0)
-        open *= 1.0 - stripes(p, angle + TURN[i], thick * spacing * s)
+        open *= 1.0 - layer_ink(p, angle + TURN[i], pressure * s)
     match under:
         case WHITE_PAPER:
             return vec4(vec3(open), 1.0)
@@ -585,22 +616,36 @@ def pixel_grid(a):
     return np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
 
 
-def stripes(x, y, spacing, degrees, width):
-    """How much of each pixel one family of stripes covers, width pixels wide, spacing apart."""
-    a = np.radians(degrees)
-    across = (-np.sin(a) * x + np.cos(a) * y) / spacing
-    distance = np.abs(across % 1.0 - 0.5) * spacing
-    return np.clip(0.5 * width + 0.5 - distance, 0, 1) * np.minimum(width, 1.0)
+def pen_at(pen, u, v):
+    """Texture pen at the points (u, v), in its own pixels, between the four nearest texels, repeating."""
+    tex = STROKES[..., pen]
+    n = tex.shape[0]
+    x0, y0 = np.floor(u - 0.5), np.floor(v - 0.5)
+    tx, ty = u - 0.5 - x0, v - 0.5 - y0
+    x0, y0 = x0.astype(int) % n, y0.astype(int) % n
+    x1, y1 = (x0 + 1) % n, (y0 + 1) % n
+    top = tex[y0, x0] * (1 - tx) + tex[y0, x1] * tx
+    bottom = tex[y1, x0] * (1 - tx) + tex[y1, x1] * tx
+    return top * (1 - ty) + bottom * ty
 
 
-def hatch(L, spacing, angle, thick=THICK, lightest=LIGHTEST):
-    """Hatching of the lightness L, (h, w), from 0 (ink) to 1 (paper): four layers of stripes."""
+def layer_ink(x, y, pen, scale, degrees, amount):
+    """The ink one layer puts on each pixel: texture pen turned so its strokes run along degrees,
+    scale times its size, its ink times amount and at most 1."""
+    a = np.radians(BASE[pen] - degrees)
+    u = (np.cos(a) * x - np.sin(a) * y) / scale
+    v = (np.sin(a) * x + np.cos(a) * y) / scale
+    return np.clip(amount * (1 - pen_at(pen, u, v)), 0, 1)
+
+
+def hatch(L, scale, angle, pen=0, pressure=PRESSURE, lightest=LIGHTEST):
+    """Hatching of the lightness L, (h, w), from 0 (ink) to 1 (paper): four turned layers of texture pen."""
     tone = blur(L[..., None], 2.0)[..., 0]
     x, y = pixel_grid(L)
     paper = np.ones_like(L)
     for i, turn in enumerate(TURN):
         s = np.clip((lightest - BAND * i - tone) / BAND, 0, 1)
-        paper *= 1 - stripes(x, y, spacing, angle + turn, thick * spacing * s)
+        paper *= 1 - layer_ink(x, y, pen, scale, angle + turn, pressure * s)
     return paper
 
 
@@ -642,12 +687,21 @@ def halftone(img, cell, inks):
     return linear_to_srgb((1 - dots) * (1 - ink(soft, SCREEN[3], 3, cell))[..., None])'''
 
 CONSTANTS_NP = f'''\
+from pathlib import Path
+
 K = {K}                              # the second blur is K times wider
-THICK, LIGHTEST = {THICK}, {LIGHTEST}    # the hatching's line width and where its first layer starts
-BAND = {BAND}                          # the lightness a hatching layer needs to go from nothing to full width
+PRESSURE, LIGHTEST = {PRESSURE}, {LIGHTEST}    # the hatching's ink per layer and where its first layer starts
+BAND = {BAND}                          # the lightness a hatching layer needs to go from nothing to full ink
 TURN = (0.0, 90.0, -45.0, 45.0)      # each hatching layer's angle from the first
+BASE = {BASE!r}       # the direction of the strokes in each texture of STROKES, in degrees
 SCREEN = (15.0, 75.0, 0.0, 45.0)     # the angles of the cyan, magenta, yellow and black screens
-LUMA = 4                             # the one ink of a black and white print'''
+LUMA = 4                             # the one ink of a black and white print
+
+try:
+    HERE = Path(__file__).parent         # in Krita, the folder of effect.py
+except NameError:
+    HERE = Path("imgs/5")                # in the notebook, the lesson's pictures
+STROKES = np.load(HERE / "hatch_strokes.npz")["strokes"] / 255.0   # (512, 512, 3): Dense, Wavy and Long, 0 for ink'''
 
 PARAMS_NP = f'''\
 PARAMS = {{
@@ -657,7 +711,7 @@ PARAMS = {{
     "epsilon": ({EPSILON}, 0.0, 1.0),
     "phi": ({PHI}, 0.0, 100.0),
     "levels": ({LEVELS}, 2, 12),
-    "spacing": ({SPACING}, 3.0, 16.0),
+    "scale": ({SCALE}, 0.4, 2.0),
     "angle": ({ANGLE}, 0.0, 180.0),
     "on_photo": False,
     "cell": ({CELL}, 4.0, 24.0),
@@ -665,7 +719,7 @@ PARAMS = {{
 }}'''
 
 APPLY_NP = '''\
-def apply(img, style, sigma, p, epsilon, phi, levels, spacing, angle, on_photo, cell, inks):
+def apply(img, style, sigma, p, epsilon, phi, levels, scale, angle, on_photo, cell, inks):
     out = img.copy()
     if style == "Toon":
         out[..., :3] = toon(img, xdog(lightness(img), sigma, p, epsilon, phi), levels)
@@ -673,7 +727,7 @@ def apply(img, style, sigma, p, epsilon, phi, levels, spacing, angle, on_photo, 
         out[..., :3] = xdog(lightness(img), sigma, p, epsilon, phi)[..., None]
     elif style == "Hatching":
         paper = 0.5 + 0.5 * img[..., :3] if on_photo else 1.0
-        out[..., :3] = paper * hatch(lightness(img), spacing, angle)[..., None]
+        out[..., :3] = paper * hatch(lightness(img), scale, angle)[..., None]
     else:
         out[..., :3] = halftone(img, cell, inks)
     return out'''
@@ -681,16 +735,18 @@ def apply(img, style, sigma, p, epsilon, phi, levels, spacing, angle, on_photo, 
 # The goal, one kernel with all four styles. It is not the code the lesson teaches: the blurs and the
 # halftone's colour average sample a few points instead of every pixel, so a slider move stays fast.
 GOAL = f"""\
-%%gmacs "chelsea" -> "Goal"
+%%gmacs "chelsea" -> "Goal" strokes=hatch_strokes
 import linear_srgb_color_space
 import oklab_color_space
+
+image strokes: readonly
 
 uniform int style: hint_enum("Toon", "Ink", "Hatching", "Halftone") = 0
 uniform float line_detail: hint_range(0.5, 3) = {SIGMA}
 uniform float line_threshold: hint_range(0, 1) = {EPSILON}
 uniform float line_softness: hint_range(0, 100) = {PHI}
 uniform int toon_levels: hint_range(2, 12) = {LEVELS}
-uniform float hatching_spacing: hint_range(3, 16) = {SPACING}
+uniform float hatching_scale: hint_range(0.4, 2) = {SCALE}
 uniform float hatching_angle: hint_range(0, 180) = {ANGLE}
 uniform bool hatching_on_photo = false
 uniform float halftone_cell: hint_range(4, 24) = {CELL}
@@ -704,9 +760,12 @@ const int LUMA = 4
 const ivec2 SIZE = ivec2({WIDTH}, {HEIGHT})
 const float K = {K}
 const float P = {P}
-const float THICK = {THICK}
+const float PRESSURE = {PRESSURE}
 const float LIGHTEST = {LIGHTEST}
 const float BAND = {BAND}
+const int PEN = 0                   # the Dense texture
+const float TILE = {TILE:.1f}
+const float BASE[3] = float[3]({_BASE})
 const float TURN[4] = float[4](0.0, 90.0, -45.0, 45.0)
 const float SCREEN[4] = float[4](15.0, 75.0, 0.0, 45.0)
 
@@ -764,22 +823,17 @@ def tone(ivec2 at) -> float:
     return total / weight
 
 
-# How much of the pixel at p one family of stripes covers.
-def stripes(vec2 p, float degrees, float width) -> float:
-    float a = radians(degrees)
-    float across = dot(p, vec2(-sin(a), cos(a))) / hatching_spacing
-    float distance = abs(fract(across) - 0.5) * hatching_spacing
-    return clamp(0.5 * width + 0.5 - distance, 0.0, 1.0) * min(width, 1.0)
+{HATCH_TEXTURE.format(pen="PEN", scale="hatching_scale")}
 
 
-# Four layers of stripes, each turned and each starting at a darker lightness.
+# Four turned layers of the dense hatch texture, each starting at a darker lightness.
 def hatching(ivec2 at) -> vec3:
     vec2 p = vec2(at) + 0.5
     float t = tone(at)
     float open = 1.0
     for i in range(4):
         float s = clamp((LIGHTEST - BAND * float(i) - t) / BAND, 0.0, 1.0)
-        open *= 1.0 - stripes(p, hatching_angle + TURN[i], THICK * hatching_spacing * s)
+        open *= 1.0 - layer_ink(p, hatching_angle + TURN[i], PRESSURE * s)
     if hatching_on_photo:
         return mix(vec3(1.0), src[at].rgb, 0.5) * open
     return vec3(open)
@@ -862,7 +916,7 @@ md(r"""
 
 Na konci lekce budete mít v Kritě filtr se čtyřmi styly: kresbu tuší, kreslený obrázek s plochými barvami a obrysy, šrafování jako v rytině a barevný tiskový rastr jako v novinách. Postavíte ho z věcí, které už umíte: dvou rozmazání z lekce 3, jejich rozdílu, posterizace z lekce 1 a tečkování z lekce 1, jen s tečkami, které mají velikost. Navíc napíšete Kuwaharův filtr, který z fotky udělá malbu, a v nepovinných sekcích si vyzkoušíte čáry vedené podél hran.
 
-Spusťte buňku. Otevře v Sáře nový dokument v sRGB s plátnem 902 × 600 a v něm testovací fotku jako vrstvu `chelsea`.
+Spusťte buňku. Otevře v Sáře nový dokument v sRGB s plátnem 902 × 600, v něm texturu tahů pro šrafování jako vrstvu `hatch_strokes` a nad ní testovací fotku jako vrstvu `chelsea`.
 """)
 
 code(f"""
@@ -872,6 +926,7 @@ import numpy as np
 import sara
 
 doc, layer, pixels = sara.init(width={WIDTH}, height={HEIGHT})  # a canvas the size of the photo
+strokes = doc.import_image("imgs/5/hatch_strokes.png") # a layer called "hatch_strokes", the hatching's texture
 photo = doc.import_image("imgs/5/chelsea.png")         # a layer called "chelsea"
 """)
 
@@ -885,7 +940,9 @@ md(r"""
 | `tanh(x)` | hyperbolický tangens, plynulý schod od −1 do 1 | 2 |
 | `image lines: readonly` a `lines=XDoG` na prvním řádku | druhý vstup celého kernelu, vrstva `XDoG` pod jménem `lines` | 3 |
 | `int levels` pod `params:` a `levels=5` na prvním řádku | celočíselný parametr celého kernelu a jeho hodnota | 3 |
-| `lin[channel]` | složka vektoru podle čísla, které se spočítá za běhu | 6 |
+| `image strokes: readonly` a `strokes=hatch_strokes` v kernelu s funkcí `pixel` | druhý vstup i v krátkém kernelu | 5 |
+| `mod(x, y)` | zbytek po dělení, kladný i pro záporné `x`, takže textura se opakuje | 5 |
+| `lin[channel]` | složka vektoru podle čísla, které se spočítá za běhu | 5, 6 |
 | `atan(y, x)` | úhel vektoru $(x, y)$ v radiánech, od −π do π | 7 |
 
 **NumPy**
@@ -896,6 +953,7 @@ md(r"""
 | `np.meshgrid(x, y)` | dvě pole `(h, w)` se souřadnicemi $x$ a $y$ každého pixelu | 9 |
 | `a % 1.0` | zlomková část po prvcích, jako `fract` v kernelu | 9 |
 | `np.hypot(x, y)` | délka vektoru po prvcích | 9 |
+| `np.load(path)["strokes"]` | načte pole uložené v souboru `.npz` | 9 |
 | `soft[iy, ix]` | z pole vybere hodnotu na každé dvojici souřadnic najednou | 9 |
 
 </details>
@@ -1009,6 +1067,10 @@ md(r"""
 Potřebujeme místa, kde se světlost rychle mění, a pokud možno jen ty, které odpovídají zvolené velikosti detailu. Sobel a práh to neumí naladit. Rozmazání z lekce 3 je dolní propust: nechá velké tvary a odstraní detaily menší než $\sigma$. Dvě rozmazání s různou $\sigma$ odstraní různě velké detaily, a jejich **rozdíl** (*difference of Gaussians*, DoG) nechá jen detaily mezi oběma velikostmi. Je to **pásmová propust** (*band pass*): ve spektru z lekce 4 ztlumí nízké i vysoké frekvence a nechá pásmo mezi nimi:
 
 $$D = G_\sigma * L - G_{k\sigma} * L, \qquad k \approx 1.6$$
+
+Ve spektru je každé rozmazání dolní propust, Gaussova křivka $e^{-2\pi^2 \sigma^2 f^2}$ z lekce 4, a širší rozmazání padá k nule dřív. Rozdíl dvou takových křivek je skoro nula na nízkých frekvencích, které obě propustí, i na vysokých, které obě utlumí. Zbude hrb mezi nimi:
+
+@img(dog_spectrum.png, 760, Propustnost dvou Gaussových rozmazání podle frekvence, obě klesají od jedné k nule, a jejich rozdíl jako hrb s vrcholem kolem 0.12 periody na pixel)
 
 Na hraně je $D$ kladné na světlé straně a záporné na tmavé, uprostřed plochy nula. Podobně vidí hrany i sítnice: buňky reagují na rozdíl středu a okolí, a Marr a Hildreth z toho v roce 1980 udělali detektor hran.
 
@@ -1208,25 +1270,27 @@ md(r"""
 
 Šrafování (*hatching*) kreslí tmavá místa hustšími čarami, jako rytina nebo pero. Potřebujeme čáry, jejichž hustota sleduje světlost fotky. **Naivní pokus:** jedna sada rovnoběžných čar, nakreslená všude, kde je světlost pod 0.5. Vyjdou dvě úrovně, čáry nebo papír, a okraj mezi nimi je ostrý. Lepší je vrstvit sady čar v různých směrech, každou od tmavšího tónu než předchozí, a čáry tam, kde se tón blíží prahu vrstvy, nechat zeslabit.
 
-@img(hatch_layers.png, 1000, Jedna sada čar pod prahem světlosti dává ostré skvrny, čtyři vrstvy čar v různých směrech dají plynulé stínování)
+@img(hatch_layers.png, 1000, Jedna vrstva tahů pod prahem světlosti dává ostré skvrny, čtyři otočené vrstvy tahů dají plynulé stínování)
 
-Pro vrstvu $i = 0, 1, 2, 3$ kernel udělá tři věci. Tón $L$ je světlost OKLab rozmazaná Gaussem o 2 pixelech, aby šířka čáry neblikala se zrnem fotky. Vrstva začíná na světlosti $T_i = \text{lightest} - B\,i$, kde $B$ je pásmo tónů jedné vrstvy, a hustota roste od 0 do 1:
+Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `lines` v sekci 3: řádek `image strokes: readonly` a `strokes=hatch_strokes` na prvním řádku buňky. Jde to i v kernelu s funkcí `pixel`. Posuvník `pen` vybírá kanál, tedy texturu.
 
-$$s_i = \operatorname{clamp}\!\Big(\frac{T_i - L}{B},\, 0,\, 1\Big), \qquad w_i = \text{thick} \cdot \text{spacing} \cdot s_i$$
+Pro vrstvu $i = 0, 1, 2, 3$ kernel udělá tři věci. Tón $L$ je světlost OKLab rozmazaná Gaussem o 2 pixelech, aby inkoust neblikal se zrnem fotky. Vrstva začíná na světlosti $T_i = \text{lightest} - B\,i$, kde $B$ je pásmo tónů jedné vrstvy, a její síla roste od 0 do 1:
 
-Čáry vrstvy $i$ jedou ve směru $\text{angle} + (0, 90, -45, 45)_i$ stupňů, vždy po `spacing` pixelech, široké $w_i$. Pokrytí pixelu čarami je vzdálenost k nejbližší ose čáry, převedená na měkký okraj o jednom pixelu:
+$$s_i = \operatorname{clamp}\!\Big(\frac{T_i - L}{B},\, 0,\, 1\Big)$$
 
-$$\text{stripe} = \operatorname{clamp}\!\big(\tfrac{w}{2} + 0.5 - d,\, 0,\, 1\big) \cdot \min(w, 1)$$
+Tahy vrstvy $i$ mají jet ve směru $\text{angle} + (0, 90, -45, 45)_i$ stupňů. V textuře ale mají vlastní směr, `BASE`, a tak se souřadnice pixelu otočí o rozdíl obou úhlů a vydělí `scale`. Textura $h$ je 0 v tahu a 1 na papíře a čte se mezi čtyřmi nejbližšími texely, jako lineární interpolace z lekce 3, aby otočené tahy neměly zubaté okraje. Za okrajem textury se čte znovu od začátku: `mod(c, TILE)` je zbytek po dělení, kladný i pro záporné souřadnice, které po otočení vzniknou. Inkoust vrstvy je
 
-Poslední činitel zajistí, že čára šířky nula nic nekreslí. Papír propustí světlo vrstvou po vrstvě:
+$$\text{ink}_i = \operatorname{clamp}\!\big(\text{pressure} \cdot s_i \cdot (1 - h_i),\, 0,\, 1\big)$$
 
-$$\text{papír} = \prod_{i=0}^{3} (1 - \text{stripe}_i)$$
+Se $s_i$ inkoust přibývá. S `pressure` nad 1 dojdou do plné černé i měkké okraje tahů, takže tahy zesílí, jako při silnějším tlaku na pero. Papír propustí světlo vrstvou po vrstvě:
 
-Kernel je hotový. Zkuste posuvníky a přepínač `under`: `Photo` vezme pod čáry polovinu barvy fotky.
+$$\text{papír} = \prod_{i=0}^{3} (1 - \text{ink}_i)$$
+
+Kernel je hotový. Zkuste posuvníky, tři textury v `pen` a přepínač `under`: `Photo` vezme pod čáry polovinu barvy fotky.
 
 <details><summary>📖 Odkud je to</summary>
 
-Vrstvy s postupně tmavším prahem jsou zjednodušení myšlenky *tonal art maps* (Praun a kol., 2001). Šrafování má i Acerola v repozitáři Post-Processing. Tahle verze je napsaná po svém a čáry se počítají vzorcem, takže jdou měnit posuvníkem.
+Vrstvy s postupně tmavším prahem jsou zjednodušení myšlenky *tonal art maps* (Praun a kol., 2001). Textury tahů nakreslil Acerola (Garrett Gunnell) pro své [AcerolaFX](https://github.com/GarrettGunnell/AcerolaFX) pod licencí MIT a šrafuje s nimi také: jednu texturu otáčí ve čtyřech vrstvách a každou přimíchá od jiného prahu. Původní textury se neopakují hladce, na okraji dlaždice tahy přeruší rovná řada mezer. Ty v `imgs/5` jsou proto slepené z originálu a jeho kopie posunuté o půl dlaždice, podél řezu, který vede mezerami mezi tahy, jako při *image quilting* (Efros a Freeman, 2001). Čtvrtou, křížovou texturu jsme vynechali, protože křížení dělají vrstvy samy.
 </details>
 """)
 
@@ -1374,7 +1438,7 @@ code(SKETCH)
 md(r"""
 ## 9. Do Krity
 
-Krita pouští filtry v NumPy, takže čtyři styly jsou níže přepsané do NumPy. Spusťte obě buňky. První obsahuje konstanty, převody barev z úvodní lekce a rozmazání `blur` z lekce 3, druhá styly `xdog`, `toon`, `hatch`, `halftone` a `apply`.
+Krita pouští filtry v NumPy, takže čtyři styly jsou níže přepsané do NumPy. Spusťte obě buňky. První obsahuje konstanty, texturu tahů ze souboru `imgs/5/hatch_strokes.npz`, převody barev z úvodní lekce a rozmazání `blur` z lekce 3, druhá styly `xdog`, `toon`, `hatch`, `halftone` a `apply`.
 """)
 
 code(CONSTANTS_NP + "\n\n\n" + HELPERS_NP)
@@ -1397,6 +1461,7 @@ Kernel počítá jeden pixel, NumPy celé pole najednou. Tím se liší hlavně 
 | `at`, `vec2(at) + 0.5` | `pixel_grid`: dvě pole `x` a `y` se souřadnicemi středů všech pixelů |
 | `fract(x)` | `x % 1.0` |
 | cyklus `for i in range(4)` nad vrstvami šrafování | tentýž cyklus v Pythonu, každý průchod ale počítá celý obrázek |
+| `strokes[ivec2(mod(c, TILE))]` a `v[pen]` | `tex = STROKES[..., pen]` a `tex[y0, x0]` s celočíselnými poli souřadnic, `% n` místo `mod` |
 | `around(centre)`: Gaussův průměr kolem středu buňky pro každý pixel zvlášť | `blur` celého obrázku jednou, pak výběr hodnoty ve středu buňky přes `soft[iy, ix]` |
 | `lin[channel]` | `lin[..., channel]`, poslední osa jsou kanály |
 | `clamp(p, ivec2(0), SIZE - 1)` na okrajích | `np.clip(..., 0, w - 1)` pro souřadnice a `mode="edge"` v `blur` |
@@ -1409,11 +1474,11 @@ Kernel počítá jeden pixel, NumPy celé pole najednou. Tím se liší hlavně 
 
 ### 🎯 Úkol 5: filtr v Kritě
 
-V `pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as np` obsahem obou buněk s kódem výše a nastavte `TITLE = "Stylisation"`. Vyzkoušejte všechny čtyři styly na portrétu a na krajině.
+V `pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as np` obsahem obou buněk s kódem výše a nastavte `TITLE = "Stylisation"`. Vedle `effect.py` zkopírujte i `imgs/5/hatch_strokes.npz`, ze kterého šrafování čte texturu tahů. Vyzkoušejte všechny čtyři styly na portrétu a na krajině.
 
 <details><summary>ℹ️ Šrafování nebo rastr v Kritě vypadá jinak než ve zmenšeném náhledu?</summary>
 
-Náhled filtru ve zmenšené velikosti zmenší i obrázek, ale `spacing` a `cell` jsou v pixelech, takže čáry a tečky se v něm zdají hrubší. Přepněte náhled na „Centre at full size“.
+Náhled filtru ve zmenšené velikosti zmenší i obrázek, ale textura tahů a buňka rastru `cell` mají pevnou velikost v pixelech, takže čáry a tečky se v něm zdají hrubší. Přepněte náhled na „Centre at full size“.
 </details>
 """)
 
@@ -1423,7 +1488,7 @@ md(r"""
 
 - Rozdíl dvou Gaussových rozmazání je pásmová propust: nechá detaily mezi dvěma velikostmi. XDoG ho zesílí a pošle přes měkký práh, výsledek jsou čáry tuší.
 - Kreslený vzhled je posterizovaná světlost krát čáry, Kuwahara vyhladí plochy a nechá hrany.
-- Šrafování vrství sady čar v různých směrech, každá se zapíná od tmavšího tónu.
+- Šrafování vrství ručně kreslenou texturu tahů otočenou do různých směrů, každá vrstva se zapíná od tmavšího tónu.
 - Rastr kreslí tečku s plochou podle pokrytí, každá barva CMYK na mřížce jiného úhlu, aby nevzniklo moiré.
 - Tok hran ze strukturního tenzoru dovolí vést čáry podél hran.
 

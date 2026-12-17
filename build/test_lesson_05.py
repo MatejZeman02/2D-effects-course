@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "krita" / "pga_filter"))
 
 import lesson_05_diagrams as diagrams  # noqa: E402
 import lesson_05_notebook as nb  # noqa: E402
+import lesson_05_strokes as strokes  # noqa: E402
 import params  # noqa: E402
 
 W, H = nb.WIDTH, nb.HEIGHT
@@ -28,7 +29,7 @@ STYLES = ["Toon", "Ink", "Hatching", "Halftone"]
 
 
 def namespace(*sources):
-    space = {"np": np}
+    space = {"np": np, "__file__": str(ROOT / nb.IMG / "effect.py")}   # as in Krita, STROKES beside it
     for source in sources:
         exec(source, space)
     return space
@@ -55,7 +56,7 @@ def solved():
 
 def test_the_template_reads_params(defaults):
     assert defaults == {"style": "Toon", "sigma": nb.SIGMA, "p": nb.P, "epsilon": nb.EPSILON,
-                        "phi": nb.PHI, "levels": nb.LEVELS, "spacing": nb.SPACING, "angle": nb.ANGLE,
+                        "phi": nb.PHI, "levels": nb.LEVELS, "scale": nb.SCALE, "angle": nb.ANGLE,
                         "on_photo": False, "cell": nb.CELL, "inks": "CMYK"}
 
 
@@ -69,7 +70,7 @@ def test_every_layer_is_made_before_it_is_read():
     made = set()
     for cell in code_cells():
         first = cell.splitlines()[0]
-        reads = re.findall(r'^%%gmacs "([^"]+)"', first) + (re.findall(r' \w+=([A-Z]\w*)', first) if first.startswith("%%gmacs") else [])
+        reads = re.findall(r'^%%gmacs "([^"]+)"', first) + (re.findall(r' \w+=([A-Za-z]\w*)', first) if first.startswith("%%gmacs") else [])
         reads += re.findall(r'(?:doc\.layer|sara\.bench)\("([^"]+)"', cell)
         reads += re.findall(r'source="([^"]+)"', cell)
         for name in reads:
@@ -85,8 +86,9 @@ def test_the_kernels_defaults_are_the_filters():
         assert f"uniform float {name}: hint_range" in nb.XDOG and f"= {value}" in nb.XDOG
     assert f"levels={nb.LEVELS}" in nb.TOON.splitlines()[0]
     assert f"= {nb.RADIUS}" in nb.KUWAHARA
-    for name, value in (("spacing", nb.SPACING), ("angle", nb.ANGLE), ("thick", nb.THICK), ("lightest", nb.LIGHTEST)):
+    for name, value in (("scale", nb.SCALE), ("angle", nb.ANGLE), ("pressure", nb.PRESSURE), ("lightest", nb.LIGHTEST)):
         assert f"uniform float {name}: hint_range" in nb.HATCH and f"= {value}\n" in nb.HATCH
+    assert f"uniform float hatching_scale: hint_range(0.4, 2) = {nb.SCALE}" in nb.GOAL
     assert f"uniform float cell: hint_range(4, 24) = {nb.CELL}" in nb.HALFTONE
 
 
@@ -95,7 +97,13 @@ def test_the_kernels_and_numpy_share_their_constants(solved):
     assert "float[4](" + ", ".join(f"{a:.1f}" for a in solved["TURN"]) + ")" in nb.HATCH
     assert "float[4](" + ", ".join(f"{a:.1f}" for a in solved["SCREEN"]) + ")" in nb.HALFTONE
     assert f"BAND = {solved['BAND']}" in nb.HATCH and solved["LUMA"] == 4 and "const int LUMA = 4" in nb.HALFTONE
-    assert solved["THICK"] == nb.THICK and solved["LIGHTEST"] == nb.LIGHTEST
+    assert solved["PRESSURE"] == nb.PRESSURE and solved["LIGHTEST"] == nb.LIGHTEST
+    assert f"const float PRESSURE = {nb.PRESSURE}" in nb.GOAL and f"const float BAND = {nb.BAND}" in nb.GOAL
+    base = "float[3](" + ", ".join(f"{a:.1f}" for a in solved["BASE"]) + ")"
+    assert base in nb.HATCH and base in nb.GOAL and solved["BASE"] == nb.BASE
+    pens = "hint_enum(" + ", ".join(f'"{name}"' for name in nb.PENS) + ") = 0"
+    assert f"uniform int pen: {pens}" in nb.HATCH and "const int PEN = 0" in nb.GOAL
+    assert solved["STROKES"].shape == (nb.TILE, nb.TILE, len(nb.PENS))
 
 
 def test_the_blurs_kernel_stops_each_gaussian_at_its_own_three_sigma(photo, solved):
@@ -172,17 +180,56 @@ def test_the_krita_port_is_given_finished(photo, defaults):
 
 
 def test_hatching_gets_denser_where_it_is_darker(solved):
-    """No ink on white, more with each step darker, and the four layers are all at work on black."""
-    shade = lambda v: solved["hatch"](np.full((120, 160), v, np.float32), 6.0, 45.0)
-    assert shade(1.0).min() == 1.0
-    ink = [1 - shade(v).mean() for v in (0.95, 0.8, 0.6, 0.4, 0.2, 0.0)]
-    assert ink == sorted(ink) and ink[0] < 0.02 and ink[-1] > 0.5, ink
+    """No ink on white, more with each step darker, and the dense texture's four layers at work on black."""
+    for pen in range(len(nb.PENS)):
+        shade = lambda v: solved["hatch"](np.full((120, 160), v, np.float32), nb.SCALE, 45.0, pen=pen)
+        assert shade(1.0).min() == 1.0
+        ink = [1 - shade(v).mean() for v in (0.95, 0.8, 0.6, 0.4, 0.2, 0.0)]
+        assert ink == sorted(ink) and ink[0] < 0.02 and ink[-1] > 0.3, (pen, ink)
+        if pen == 0:
+            assert ink[-1] > 0.5, ink
 
 
-def test_a_stripe_covers_its_width_and_a_zero_width_stripe_nothing(solved):
-    x, y = solved["pixel_grid"](np.zeros((200, 200)))
-    assert solved["stripes"](x, y, 8.0, 30.0, 0.0).max() == 0
-    assert abs(solved["stripes"](x, y, 8.0, 30.0, 2.0).mean() - 2 / 8) < 0.02
+def test_the_textures_are_the_png_sara_reads():
+    """The .npz NumPy and Krita read holds the bytes of the .png the kernels read, one texture a channel."""
+    png = np.asarray(Image.open(ROOT / nb.IMG / "hatch_strokes.png").convert("RGB"))
+    npz = np.load(ROOT / nb.IMG / "hatch_strokes.npz")["strokes"]
+    assert npz.dtype == np.uint8 and npz.shape == (nb.TILE, nb.TILE, len(nb.PENS)) and np.array_equal(png, npz)
+
+
+def test_the_textures_repeat_without_a_seam():
+    """Across each wrap the strokes change no more than between two neighbouring columns or rows."""
+    tex = np.load(ROOT / nb.IMG / "hatch_strokes.npz")["strokes"] / 255.0
+
+    def change(a, b):   # the least mean difference of two lines, one shifted by up to 6 pixels
+        return min(np.abs(a - np.roll(b, s)).mean() for s in range(-6, 7))
+    for channel in np.moveaxis(tex, -1, 0):
+        for t in (channel, channel.T):
+            inside = np.mean([change(t[:, i + 1], t[:, i]) for i in range(0, nb.TILE - 2, 37)])
+            assert change(t[:, 0], t[:, -1]) < 1.5 * inside + 0.005, (change(t[:, 0], t[:, -1]), inside)
+
+
+def test_base_is_the_direction_of_each_textures_strokes():
+    tex = np.load(ROOT / nb.IMG / "hatch_strokes.npz")["strokes"]
+    for channel, base in zip(np.moveaxis(tex, -1, 0), nb.BASE):
+        assert abs(strokes.stroke_angle(channel) - base) < 1.0
+
+
+def test_a_layer_turns_its_strokes_to_the_angle_it_is_given(solved):
+    x, y = solved["pixel_grid"](np.zeros((400, 400)))
+    for pen in range(len(nb.PENS)):
+        assert solved["layer_ink"](x, y, pen, 1.0, 30.0, 0.0).max() == 0
+        for degrees in (0.0, 30.0, 45.0, 100.0):
+            paper = 1 - solved["layer_ink"](x, y, pen, 1.0, degrees, 1.0)
+            off = (strokes.stroke_angle(255 * paper) - degrees + 90) % 180 - 90
+            assert abs(off) < 5, (pen, degrees, off)
+
+
+def test_a_texel_is_read_at_its_centre_and_the_texture_repeats(solved):
+    tex = solved["STROKES"]
+    u = np.array([10.5, 511.5, 512.5, -0.5])
+    v = np.full(4, 3.5)
+    assert np.allclose(solved["pen_at"](0, u, v), tex[3, [10, 511, 0, 511], 0])
 
 
 def test_the_screen_dot_covers_the_share_it_is_asked_for(solved):
@@ -229,14 +276,14 @@ def test_the_solution_runs(photo, defaults, solved):
 def test_the_goal_is_a_gmacs_kernel_with_the_same_styles(solved):
     """The hidden Goal cell is one fast kernel, not the NumPy filter, and offers the NumPy styles."""
     lines = nb.GOAL.splitlines()
-    assert lines[0] == '%%gmacs "chelsea" -> "Goal"'
+    assert lines[0] == '%%gmacs "chelsea" -> "Goal" strokes=hatch_strokes'
     assert "sara.live" not in nb.GOAL and "import numpy" not in nb.GOAL
     drop = re.search(r'uniform int style: hint_enum\(([^)]*)\) = 0', nb.GOAL)
     assert drop, "the styles are a drop-down that opens on the first"
     styles = re.findall(r'"([^"]+)"', drop[1])
     assert styles == solved["PARAMS"]["style"] == STYLES
     consts = re.findall(r"^const int (\w+) = (\d+)$", nb.GOAL, re.M)
-    names = [name for name, _ in consts if name not in ("LUMA",)]
+    names = [name for name, _ in consts if name not in ("LUMA", "PEN")]
     assert names == [s.upper() for s in styles]
     assert [int(v) for _, v in consts[:len(styles)]] == list(range(len(styles)))
     cases = re.findall(r"^\s+case (\w+):$", nb.GOAL, re.M)

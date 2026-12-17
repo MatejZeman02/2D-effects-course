@@ -25,12 +25,12 @@ ORANGE = "#F58518"
 BLUE = "#4C78A8"
 GREY = "#6B6B6B"
 
-space = {"np": np}
+space = {"np": np, "__file__": str(OUT / "effect.py")}   # beside imgs/5, so STROKES loads as in Krita
 for source in (nb.CONSTANTS_NP, nb.HELPERS_NP, nb.STYLES_NP):
     exec(source, space)
 srgb_to_linear, linear_to_srgb, lightness = space["srgb_to_linear"], space["linear_to_srgb"], space["lightness"]
 xdog, toon, blur, hatch = space["xdog"], space["toon"], space["blur"], space["hatch"]
-stripes, pixel_grid, ink_of, coverage_of = space["stripes"], space["pixel_grid"], space["ink"], space["coverage_of"]
+layer_ink, pixel_grid, ink_of, coverage_of = space["layer_ink"], space["pixel_grid"], space["ink"], space["coverage_of"]
 DEFAULT = (nb.SIGMA, nb.P, nb.EPSILON, nb.PHI)
 
 
@@ -93,6 +93,35 @@ def dog_profile():
     ax.set_xlabel("pozice (pixely)", fontsize=11)
     plain(ax)
     save(fig, "dog_profile.png")
+
+
+def dog_spectrum():
+    """How much of each frequency the two blurs let through, and their difference, a band pass."""
+    f = np.linspace(0, 0.5, 600)
+    s, k = nb.SIGMA, nb.K
+    h1 = np.exp(-2 * np.pi ** 2 * s ** 2 * f ** 2)
+    h2 = np.exp(-2 * np.pi ** 2 * (k * s) ** 2 * f ** 2)
+    a = 2 * np.pi ** 2 * s ** 2
+    peak = np.sqrt(np.log(k ** 2) / (a * (k ** 2 - 1)))   # where the derivative of the difference is zero
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    ax.plot(f, h1, color=BLUE, lw=2, label=f"$G_\\sigma$, $\\sigma = {s:g}$")
+    ax.plot(f, h2, color=GREY, lw=2, label=f"$G_{{k\\sigma}}$, $k\\sigma = {k * s:g}$")
+    ax.plot(f, h1 - h2, color=ORANGE, lw=2.6, label="$G_\\sigma - G_{k\\sigma}$")
+    ax.fill_between(f, 0, h1 - h2, color=ORANGE, alpha=0.12, lw=0)
+    top = np.exp(-a * peak ** 2) - np.exp(-a * k ** 2 * peak ** 2)
+    ax.plot([peak, peak], [0, top], color=ORANGE, lw=1, ls="--")
+    ax.annotate(f"nejvíc projde vlna s periodou\nasi {1 / peak:.0f} pixelů", xy=(peak, top), xytext=(peak + 0.05, top + 0.25),
+                fontsize=10, color=GREY, arrowprops={"arrowstyle": "-", "color": "#bbbbbb"})
+    ax.text(0.004, 0.36, "velké tvary:\nobě propustí,\nrozdíl je nula", fontsize=9, color="#999999", va="bottom")
+    ax.text(0.497, 0.05, "jemný šum: obě utlumí", fontsize=9, color="#999999", ha="right", va="bottom")
+    ax.set_xlim(0, 0.5)
+    ax.set_ylim(0, 1.05)
+    ax.set_xlabel("frekvence (periody na pixel)", fontsize=11)
+    ax.set_ylabel("propustnost", fontsize=11)
+    ax.set_title("ve spektru: dvě dolní propusti a jejich rozdíl, pásmová propust", fontsize=12)
+    ax.legend(frameon=False, fontsize=10, loc="upper right")
+    plain(ax)
+    save(fig, "dog_spectrum.png")
 
 
 def xdog_curve():
@@ -238,15 +267,15 @@ def ideas(img, L):
 def hatch_layers(L):
     """The naive single layer, then each layer of the hatching added on top of the last."""
     crop = (slice(130, 380), slice(280, 600))
-    spacing, angle = nb.SPACING, nb.ANGLE
+    pen, scale, angle = 0, nb.SCALE, nb.ANGLE
     tone = blur(L[..., None], 2.0)[..., 0]
     x, y = pixel_grid(L)
-    naive = 1 - stripes(x, y, spacing, angle, nb.THICK * spacing) * (tone < 0.5)
+    naive = 1 - layer_ink(x, y, pen, scale, angle, nb.PRESSURE) * (tone < 0.5)
     panels = [("jedna vrstva, tmavší než 0.5", naive)]
     paper = np.ones_like(L)
     for i, turn in enumerate(space["TURN"]):
         s = np.clip((nb.LIGHTEST - nb.BAND * i - tone) / nb.BAND, 0, 1)
-        paper = paper * (1 - stripes(x, y, spacing, angle + turn, nb.THICK * spacing * s))
+        paper = paper * (1 - layer_ink(x, y, pen, scale, angle + turn, nb.PRESSURE * s))
         panels.append((f"{i + 1}. vrstva přidána, {angle + turn:g}°" if i else f"1. vrstva, {angle:g}°", paper))
     fig, axes = plt.subplots(1, 5, figsize=(17, 3.6), gridspec_kw={"wspace": 0.03})
     for ax, (title, picture) in zip(axes, panels):
@@ -346,6 +375,7 @@ def main():
     img = load("chelsea.png")
     L = lightness(img)
     dog_profile()
+    dog_spectrum()
     xdog_curve()
     xdog_params(L)
     toon_steps(img, L)
