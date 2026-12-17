@@ -1025,10 +1025,10 @@ $$D \approx -(k - 1)\, \sigma^2\, \nabla^2 (G_\sigma * L)$$
 DoG je tedy záporný Laplace rozmazané světlosti (*Laplacian of Gaussian*, LoG), až na násobek. Rozmazání napřed potlačí šum, který by druhá derivace jinak zesílila nejvíc. Marr a Hildreth hledali hrany jako místa, kde LoG prochází nulou, a s $k \approx 1.6$ je DoG tvarem LoG nejblíž.
 </details>
 
-Kernel níže spočítá obě rozmazání světlosti OKLab L najednou a uloží je do jedné vrstvy: $G_\sigma$ do červené, $G_{k\sigma}$ do zelené a samotnou světlost do modré. Další kernely ji čtou jako tři čísla, ne jako barvu. Na plochách jsou všechna tři čísla skoro stejná, a tak vrstva vypadá šedě, s barevnými lemy u hran.
+Spusťte buňku níže. Její kernel je rozmazání z lekce 3, jen spočítá obě rozmazání světlosti OKLab L najednou, a tak má kód sbalený. Uloží je do jedné vrstvy `Blurs`: $G_\sigma$ do červené, $G_{k\sigma}$ do zelené a samotnou světlost do modré. Další kernely ji čtou jako tři čísla, ne jako barvu. Na plochách jsou všechna tři čísla skoro stejná, a tak vrstva vypadá šedě, s barevnými lemy u hran.
 """)
 
-code(BLURS)
+code(BLURS, hidden=True)
 
 md(r"""
 ### 🎯 Úkol 1: DoG
