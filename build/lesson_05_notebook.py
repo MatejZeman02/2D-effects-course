@@ -863,11 +863,6 @@ md(r"""
 Na konci lekce budete mít v Kritě filtr se čtyřmi styly: kresbu tuší, kreslený obrázek s plochými barvami a obrysy, šrafování jako v rytině a barevný tiskový rastr jako v novinách. Postavíte ho z věcí, které už umíte: dvou rozmazání z lekce 3, jejich rozdílu, posterizace z lekce 1 a tečkování z lekce 1, jen s tečkami, které mají velikost. Navíc napíšete Kuwaharův filtr, který z fotky udělá malbu, a v nepovinných sekcích si vyzkoušíte čáry vedené podél hran.
 
 Spusťte buňku. Otevře v Sáře nový dokument v sRGB s plátnem 902 × 600 a v něm testovací fotku jako vrstvu `chelsea`.
-
-<details><summary>📖 Proč „kresba tuší“ a ne „čárová kresba“</summary>
-
-Anglické *line art* se doslova překládá jako čárová kresba, což česky nezní. Kernel z druhé sekce dává černé čáry na bílém papíře, tedy to, čemu se česky říká **kresba tuší** (podle materiálu) nebo **perokresba** (podle nástroje). Používáme první, protože XDoG umí i široké tahy štětce.
-</details>
 """)
 
 code(f"""
@@ -1073,7 +1068,7 @@ S velkou $\sigma$ zůstanou jen obrysy velkých tvarů, hlava a uši, a srst zmi
 md(r"""
 ## 2. XDoG: čáry jako tuší
 
-DoG je šedý obrázek kolem nuly, kresba tuší ale potřebuje černou na bílé. Zkusit prostý práh na $D$ nestačí: dá jen tenké čáry konstantní šířky, bez plynulých stínů. Winnemöller, Kyprianidis a Olsen v roce 2012 proto rozšířili DoG o dvě úpravy (*eXtended DoG*, XDoG). Myšlenky tohoto a následujících sekcí (XDoG, čáry podél hran, šrafování) jsou z videa o Difference of Gaussians, které natočil Acerola (Garrett Gunnell), a z jeho repozitáře [Post-Processing](https://github.com/GarrettGunnell/Post-Processing). Kód je tu napsaný znovu po svém.
+DoG je šedý obrázek kolem nuly, kresba tuší ale potřebuje černou na bílé. Zkusit prostý práh na $D$ nestačí: dá jen tenké čáry konstantní šířky, bez plynulých stínů. Winnemöller, Kyprianidis a Olsen proto v [článku z roku 2012](https://users.cs.northwestern.edu/~sco590/winnemoeller-cag2012.pdf) rozšířili DoG o dvě úpravy (*eXtended DoG*, XDoG). Myšlenky tohoto a následujících sekcí (XDoG, čáry podél hran, šrafování) jsou z videa o Difference of Gaussians, které natočil Acerola (Garrett Gunnell), a z jeho repozitáře [Post-Processing](https://github.com/GarrettGunnell/Post-Processing). Kód je tu napsaný znovu po svém.
 
 Nejdřív se zesílený rozdíl přičte k rozmazanému obrázku, což je zaostření z lekce 3:
 
