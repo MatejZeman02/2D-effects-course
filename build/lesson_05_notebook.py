@@ -1337,9 +1337,9 @@ Kuwaharův filtr z roku 1976 vyhladí plochy a hrany nechá ostré. Kolem pixelu
 
 @img(kuwahara.png, 900, Čtyři čtverce kolem pixelu na hraně, ten s nejmenším rozptylem zvýrazněný, a výřez fotky před filtrem a po něm)
 
-Rozptyl je průměr čtverců minus čtverec průměru:
+Rozptyl $\sigma^2$ je průměrný čtverec odchylky od průměru $\mu$, kde $E$ znamená průměr přes $n$ pixelů čtverce. Po roznásobení vyjde průměr čtverců minus čtverec průměru. Tenhle tvar kernel spočítá v jednom průchodu, protože průměr nepotřebuje znát předem:
 
-$$\operatorname{var} = \frac{1}{n}\sum l^2 - \Big(\frac{1}{n}\sum l\Big)^2$$
+$$\sigma^2 = E\big[(l - \mu)^2\big] = E[l^2] - \mu^2 = \frac{1}{n}\sum l^2 - \Big(\frac{1}{n}\sum l\Big)^2, \qquad \mu = E[l] = \frac{1}{n}\sum l$$
 
 ### 🎯 Úkol 3: Kuwahara
 
