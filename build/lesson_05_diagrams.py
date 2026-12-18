@@ -124,6 +124,87 @@ def dog_spectrum():
     save(fig, "dog_spectrum.png")
 
 
+def dog_photo_spectrum(L):
+    """The DoG on the photo by the convolution theorem of lesson 4, and the photo's mean
+    amplitude by frequency before and after the two blurs and their difference."""
+    h, w = L.shape
+    n = min(h, w)
+    L = L[(h - n) // 2:(h + n) // 2, (w - n) // 2:(w + n) // 2]      # square, so the spectrum is round
+    f = np.fft.fftfreq(n)
+    radius = np.sqrt(f[None, :] ** 2 + f[:, None] ** 2)
+    s, k = nb.SIGMA, nb.K
+    H1 = np.exp(-2 * np.pi ** 2 * s ** 2 * radius ** 2)
+    H2 = np.exp(-2 * np.pi ** 2 * (k * s) ** 2 * radius ** 2)
+    H = H1 - H2
+    F = np.fft.fft2(L)
+    D = np.fft.ifft2(F * H).real
+    kernel = np.fft.fftshift(np.fft.ifft2(H).real)[n // 2 - 12:n // 2 + 13, n // 2 - 12:n // 2 + 13]
+    peak = np.sqrt(np.log(k ** 2) / (2 * np.pi ** 2 * s ** 2 * (k ** 2 - 1)))
+
+    def stretch(S):
+        m = np.log1p(np.abs(np.fft.fftshift(S)))
+        lo, hi = np.percentile(m, [1, 99.9])
+        return np.clip((m - lo) / (hi - lo), 0, 1)
+
+    fig = plt.figure(figsize=(15.5, 7.4))
+    grid = fig.add_gridspec(2, 4, width_ratios=[1, 1, 1, 1.55], hspace=0.16, wspace=0.34)
+    ax = [[fig.add_subplot(grid[r, c]) for c in range(3)] for r in range(2)]
+    ext = (-0.5, 0.5, 0.5, -0.5)
+    grey = {"cmap": "gray", "vmin": 0, "vmax": 1}
+    ax[0][0].imshow(L, **grey)
+    m = np.abs(kernel).max() * 0.4
+    ax[0][1].imshow(kernel, cmap="RdBu_r", vmin=-m, vmax=m, interpolation="nearest")
+    ax[0][2].imshow(np.clip(0.5 + 10 * D, 0, 1), **grey)
+    ax[1][0].imshow(stretch(F), extent=ext, **grey)
+    ax[1][1].imshow(np.fft.fftshift(H) / H.max(), extent=ext, **grey)
+    ax[1][1].add_patch(Circle((0, 0), peak, fill=False, ec=ORANGE, lw=1.4, ls="--"))
+    ax[1][2].imshow(stretch(F * H), extent=ext, **grey)
+    titles = [["světlost $L$", "jádro DoG (zvětšené)", "$D$, ukázané jako $0.5 + 10D$"],
+              ["spektrum $F$", "spektrum jádra $H_\\sigma - H_{k\\sigma}$", "$F \\cdot (H_\\sigma - H_{k\\sigma})$"]]
+    for r in range(2):
+        for c in range(3):
+            bare(ax[r][c])
+            ax[r][c].set_title(titles[r][c], fontsize=12)
+    for r, sign in enumerate(["∗", "×"]):
+        boxes = [a.get_position() for a in ax[r]]
+        y = (boxes[0].y0 + boxes[0].y1) / 2
+        for left, right, mark in [(boxes[0], boxes[1], sign), (boxes[1], boxes[2], "=")]:
+            fig.text((left.x1 + right.x0) / 2, y, mark, fontsize=26, ha="center", va="center")
+        fig.text(boxes[0].x0 - 0.012, y, ["konvoluce", "násobení"][r], rotation=90, fontsize=12,
+                 ha="right", va="center")
+
+    # The mean amplitude in rings of equal frequency, the photo's spectrum as one curve.
+    bins = np.linspace(0, 0.5, 101)
+    which = np.digitize(radius, bins)
+    mid = (bins[1:] + bins[:-1]) / 2
+
+    def ring_mean(a):
+        return np.array([a[which == i].mean() for i in range(1, len(bins))])
+
+    amp = np.abs(F)
+    curves = [(amp, "#222222", "fotka $|F|$", 2),
+              (amp * H1, BLUE, "$|F| \\cdot H_\\sigma$", 2),
+              (amp * H2, GREY, "$|F| \\cdot H_{k\\sigma}$", 2),
+              (amp * H, ORANGE, "$|F| \\cdot (H_\\sigma - H_{k\\sigma})$", 2.6)]
+    side = fig.add_subplot(grid[:, 3])
+    for a, colour, label, lw in curves:
+        side.plot(mid, ring_mean(a), color=colour, lw=lw, label=label)
+    band = ring_mean(amp * H)
+    kept = mid[band >= band.max() / 2]           # where at least half of the strongest ring stays
+    side.axvspan(kept.min(), kept.max(), color=ORANGE, alpha=0.12, lw=0)
+    side.text(kept.max() + 0.01, band.max() * 4, f"zůstane pásmo\nperiod asi {1 / kept.max():.0f}\naž {1 / kept.min():.0f} pixelů",
+              fontsize=10, color=GREY, va="bottom")
+    side.set_yscale("log")
+    side.set_xlim(0, 0.5)
+    side.set_ylim(band.max() / 300, ring_mean(amp)[0] * 1.5)
+    side.set_xlabel("frekvence (periody na pixel)", fontsize=11)
+    side.set_ylabel("průměrná amplituda", fontsize=11)
+    side.set_title("spektrum fotky podle frekvence", fontsize=12)
+    side.legend(frameon=False, fontsize=10, loc="upper right")
+    plain(side)
+    save(fig, "dog_photo_spectrum.png")
+
+
 def xdog_curve():
     """The soft threshold T(S) for a few phi, with epsilon marked."""
     s = np.linspace(0, 1, 600)
@@ -538,6 +619,7 @@ def main():
     L = lightness(img)
     dog_profile()
     dog_spectrum()
+    dog_photo_spectrum(L)
     xdog_curve()
     xdog_params(L)
     toon_steps(img, L)
