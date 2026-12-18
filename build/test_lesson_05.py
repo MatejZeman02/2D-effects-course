@@ -3,7 +3,7 @@
     python -m pytest build/test_lesson_05.py
 
 The kernels need Sara and are not run here. What runs is the NumPy half, which
-section 9 hands over finished: the helpers, the styles and `apply`, on the
+section 10 hands over finished: the helpers, the styles and `apply`, on the
 lesson's photo, with PARAMS read by the Krita template's own parser. The kernels'
 arithmetic is redone in NumPy where a test needs it.
 """
@@ -229,7 +229,7 @@ def test_four_kernel_tasks_have_stubs_and_solutions():
 
 
 def test_the_krita_port_is_given_finished(photo, defaults):
-    """Section 9 gives its two code cells finished: nothing in them is left to write."""
+    """Section 10 gives its two code cells finished: nothing in them is left to write."""
     given = [c for c in code_cells() if "def apply" in c or "def hatch" in c or "def srgb_to_linear" in c]
     assert len(given) == 3 and not any("TODO" in c for c in given)
     space = namespace(nb.CONSTANTS_NP, nb.HELPERS_NP, nb.STYLES_NP, nb.PARAMS_NP, nb.APPLY_NP)

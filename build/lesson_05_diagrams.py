@@ -3,8 +3,8 @@
 chelsea.png is scikit-image's cat photo (CC0) enlarged twice with Lanczos.
 The arithmetic is the notebook's own: the colour conversions, blur, xdog and
 toon, hatch and halftone come from the NumPy cells of lesson_05_notebook.py, so a
-picture shows what the cells compute. Only the flow field's picture has its own
-structure tensor here, since the lesson's flow is a kernel.
+picture shows what the cells compute. The flow is a kernel in the lesson, so the
+structure tensor and the kernels Across and FDoG have their own NumPy copies here.
 """
 import sys
 from pathlib import Path
@@ -345,6 +345,66 @@ def flow_of(L):
     return np.dstack([-np.sin(angle), np.cos(angle)]), clear
 
 
+def flow_point(t, q):
+    """The value of the layer t at the pixel the point q = (x, y) lies in, the nearest edge pixel past the canvas.
+
+    q may hold many points, (..., 2), and the answer has their shape with t's last axis."""
+    h, w = t.shape[:2]
+    return t[np.clip(np.floor(q[..., 1]).astype(int), 0, h - 1), np.clip(np.floor(q[..., 0]).astype(int), 0, w - 1)]
+
+
+def across(L, t, sigma=nb.SIGMA, k=nb.K):
+    """The kernel Across: both blurs of the lightness along the line across the flow, (h, w, 2)."""
+    h, w = L.shape
+    n = np.stack([-t[..., 1], t[..., 0]], axis=-1)
+    wide = k * sigma
+    r1, r2 = int(np.ceil(3 * sigma)), int(np.ceil(3 * wide))
+    centre = np.stack(np.mgrid[0:h, 0:w][::-1], axis=-1) + 0.5     # (x, y) of every pixel's centre
+    total, weight = np.zeros((h, w, 2)), np.zeros(2)
+    for i in range(-r2, r2 + 1):
+        g = np.exp(-i * i / (2 * np.array([sigma, wide]) ** 2))
+        if abs(i) > r1:
+            g[0] = 0.0
+        total += g * flow_point(L[..., None], centre + i * n)
+        weight += g
+    return total / weight
+
+
+def flow_steps(t, start, steps):
+    """The points the kernel FDoG steps through from the pixel centre start, steps each way along the flow."""
+    ways = []
+    for way in (1.0, -1.0):
+        q = np.asarray(start, float)
+        before = flow_point(t, q) * way
+        points = []
+        for _ in range(steps):
+            step = flow_point(t, q).copy()
+            turned = (step * before).sum(-1) < 0          # t and -t lie along the same edge
+            step[turned] *= -1
+            q = q + step
+            before = step
+            points.append(q)
+        ways.append(points)
+    return ways
+
+
+def flow_dog(L, t, reach=nb.REACH, p=nb.P, eps=nb.EPSILON, phi=nb.PHI):
+    """The kernels Across and FDoG: the blurs across the flow, averaged along it, then XDoG's soft threshold."""
+    h, w = L.shape
+    g = across(L, t)
+    total, weight = g.copy(), 1.0
+    steps = int(np.ceil(2 * reach))
+    centre = np.stack(np.mgrid[0:h, 0:w][::-1], axis=-1) + 0.5
+    for points in flow_steps(t, centre, steps):
+        for i, q in enumerate(points, 1):
+            a = np.exp(-i * i / (2 * reach * reach + 0.0001))
+            total += a * flow_point(g, q)
+            weight += a
+    g = total / weight
+    s = (1 + p) * g[..., 0] - p * g[..., 1]
+    return np.where(s < eps, 1 + np.tanh(phi * (s - eps)), 1.0)
+
+
 def sectors_kuwahara(img, r, q=nb.SHARPNESS, flow=None, stretch=nb.STRETCH):
     """The kernel Generalized, or with flow the kernel Anisotropic and its solved to_disc, in NumPy."""
     lin = srgb_to_linear(img[..., :3])
@@ -588,6 +648,54 @@ def flow_field(L):
     save(fig, "flow_field.png")
 
 
+def fdog_frame(L):
+    """One pixel on the eye's rim: the flow line FDoG averages along and the lines Across blurs across."""
+    t, clear = flow_of(L)
+    gx, gy = sobel(L)
+    crop = (slice(180, 300), slice(300, 470))
+    y, x = np.unravel_index(np.argmax((np.hypot(gx, gy) * clear)[crop]), clear[crop].shape)
+    y, x = y + crop[0].start, x + crop[1].start
+    centre = np.array([x + 0.5, y + 0.5])
+    steps = int(np.ceil(2 * nb.REACH))
+    forth, back = flow_steps(t, centre, steps)
+    reach = int(np.ceil(3 * nb.K * nb.SIGMA))
+    left, top = x - 22, y - 14
+    fig, ax = plt.subplots(figsize=(10, 6.6))
+    ax.imshow(L[top:top + 29, left:left + 45], cmap="gray", vmin=0, vmax=1, alpha=0.75, extent=(left, left + 45, top + 29, top))
+    for q in [centre] + forth[1::2] + back[1::2]:
+        tx, ty = flow_point(t, q)
+        n = np.array([-ty, tx]) * reach
+        ax.plot([q[0] - n[0], q[0] + n[0]], [q[1] - n[1], q[1] + n[1]], color=BLUE, lw=1.8, zorder=2)
+    line = np.array(back[::-1] + [centre] + forth)
+    ax.plot(line[:, 0], line[:, 1], color=ORANGE, lw=2.4, zorder=3)
+    for i in range(1, steps + 1):
+        size = 0.25 + 0.4 * np.exp(-i * i / (2 * nb.REACH ** 2))
+        for q in (forth[i - 1], back[i - 1]):
+            ax.add_patch(Circle(q, size, color=ORANGE, zorder=4))
+    ax.add_patch(Circle(centre, 0.9, fc="white", ec="black", lw=1.6, zorder=5))
+    ax.plot([], [], color=ORANGE, lw=2.4, marker="o", label="proudnice: FDoG po ní průměruje, velikost tečky je váha kroku")
+    ax.plot([], [], color=BLUE, lw=1.8, label="napříč toku: Across po úsečce rozmazává")
+    ax.legend(loc="upper left", fontsize=11, framealpha=0.92)
+    ax.set_xlim(left, left + 45)
+    ax.set_ylim(top + 29, top)
+    bare(ax)
+    save(fig, "fdog_frame.png")
+
+
+def fdog_compare(L):
+    """The eye in the line art of section 2 and in the lines along the flow."""
+    crop = (slice(80, 380), slice(180, 620))
+    t, _ = flow_of(L)
+    panels = [("XDoG: rozmazání do všech stran", xdog(L, *DEFAULT)),
+              ("FDoG: napříč a podél toku", flow_dog(L, t))]
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), gridspec_kw={"wspace": 0.03})
+    for ax, (title, picture) in zip(axes, panels):
+        ax.imshow(np.clip(picture[crop], 0, 1), cmap="gray", vmin=0, vmax=1)
+        ax.set_title(title, fontsize=12)
+        bare(ax)
+    save(fig, "fdog_compare.png")
+
+
 def pipeline():
     """The lesson's layers as a chain, an arrow from each layer to the kernel that reads it."""
     boxes = {
@@ -644,6 +752,8 @@ def main():
     hatch_layers(L)
     halftone_inks(img)
     flow_field(L)
+    fdog_frame(L)
+    fdog_compare(L)
     pipeline()
     print("wrote", sorted(p.name for p in OUT.glob("*.png")))
 

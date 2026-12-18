@@ -1065,12 +1065,12 @@ md(r"""
 
 | Volání | Co dělá | Sekce |
 |---|---|---|
-| `np.tanh(a)` | hyperbolický tangens po prvcích | 11 |
-| `np.meshgrid(x, y)` | dvě pole `(h, w)` se souřadnicemi $x$ a $y$ každého pixelu | 11 |
-| `a % 1.0` | zlomková část po prvcích, jako `fract` v kernelu | 11 |
-| `np.hypot(x, y)` | délka vektoru po prvcích | 11 |
-| `np.load(path)["strokes"]` | načte pole uložené v souboru `.npz` | 11 |
-| `soft[iy, ix]` | z pole vybere hodnotu na každé dvojici souřadnic najednou | 11 |
+| `np.tanh(a)` | hyperbolický tangens po prvcích | 10 |
+| `np.meshgrid(x, y)` | dvě pole `(h, w)` se souřadnicemi $x$ a $y$ každého pixelu | 10 |
+| `a % 1.0` | zlomková část po prvcích, jako `fract` v kernelu | 10 |
+| `np.hypot(x, y)` | délka vektoru po prvcích | 10 |
+| `np.load(path)["strokes"]` | načte pole uložené v souboru `.npz` | 10 |
+| `soft[iy, ix]` | z pole vybere hodnotu na každé dvojici souřadnic najednou | 10 |
 
 </details>
 """)
@@ -1116,12 +1116,12 @@ Ano, a přesně to je sekce 1, jen s dvěma rozmazáními různé šířky míst
 
 <details><summary>Cannyho detektor hran</summary>
 
-Dává nejlepší tenké čáry, ale pracuje po krocích přes celý obrázek: ztenčí hrany a spojí je prahem s hysterezí, který sleduje řetězy pixelů. Pixel by musel znát výsledek sousedů, a to kernel neumí. Pro nepovinnou sekci 9 platí podobná myšlenka, čáry se tam ale vedou podél hran bez sledování řetězů.
+Dává nejlepší tenké čáry, ale pracuje po krocích přes celý obrázek: ztenčí hrany a spojí je prahem s hysterezí, který sleduje řetězy pixelů. Pixel by musel znát výsledek sousedů, a to kernel neumí. Souvislé čáry dají i čáry podél toku v sekci 6, a to bez sledování řetězů.
 </details>
 
 <details><summary>Fotku „vydělit“ její vlastním rozmazáním</summary>
 
-To je trik z Photoshopu zvaný *color dodge*, který z fotky udělá skicu tužkou. Je to nepovinná sekce 10.
+To je trik z Photoshopu zvaný *color dodge*, který z fotky udělá skicu tužkou. Je to nepovinná sekce 9.
 </details>
 
 </details>
@@ -1441,9 +1441,11 @@ S $q = 1$ klesá vliv s rozptylem pomalu, a tak se osm výsečí průměruje sko
 
 # --- 6. Flow and anisotropic Kuwahara ---------------------------------------------
 md(r"""
-## 6. Anizotropní Kuwahara: tahy podél hran
+## 6. Tok hran: malba a čáry podél hran
 
-Kruh je pořád stejný do všech stran. Malíř ale vede štětec podél tvaru, podél chlupů nebo obrysu oka. Kyprianidis, Kang a Döllner proto v roce 2009 protáhli kruh v **elipsu** podél hran (*anisotropic Kuwahara*). Na hraně je elipsa dlouhá a úzká, na ploše bez směru zůstane kruhem. Potřebujeme k tomu pro každý pixel vědět, kam hrana směřuje: **tečnu hran** (*edge tangent flow*).
+Kruh Generalized Kuwahary je stejný do všech stran a XDoG ze sekce 2 také rozmazává do všech stran stejně. Malíř ale vede štětec podél tvaru, podél chlupů nebo obrysu oka, a kreslíř stejně tak čáru. Obojí potřebuje pro každý pixel vědět, kam hrana směřuje: **tečnu hran** (*edge tangent flow*). Sekce ji spočítá jednou a použije dvakrát, nejdřív v anizotropní Kuwaharovi a pak v čarách podél toku.
+
+### Tečna hran
 
 Směr hrany je kolmý na gradient, který už umíme ze Sobela z lekce 3. Přímo ho ale průměrovat nejde: gradient míří na jednu stranu hrany a na druhé na opačnou, takže by se zrušily. Průměruje se proto jeho čtverec, **strukturní tenzor** (*structure tensor*), který na znaménku nezávisí.
 
@@ -1468,7 +1470,9 @@ Kernel `Flow` je hotový. Zapíše tečnu do červené a zelené složky (z $-1$
 code(FLOW)
 
 md(r"""
-**Elipsa.** Poloosa elipsy podél tečny je $a$, napříč $b$:
+### Anizotropní Kuwahara
+
+Kyprianidis, Kang a Döllner v roce 2009 protáhli kruh Generalized Kuwahary v **elipsu** podél hran (*anisotropic Kuwahara*). Na hraně je elipsa dlouhá a úzká, na ploše bez směru zůstane kruhem. Poloosa elipsy podél tečny je $a$, napříč $b$:
 
 $$a = r\,(1 + s A), \qquad b = \frac{r}{1 + s A}$$
 
@@ -1504,7 +1508,7 @@ Doplňte funkci `to_disc(d, f)`. `d` je posun bodu od pixelu v pixelech, `f` hod
 code(ANISOTROPIC, solve=[(ELLIPSE_STUB, SOLUTION_ELLIPSE)])
 
 md(r"""
-Ve vrstvě `Anisotropic` vedou tahy podél srsti a obrys oka zůstane hladký. Zkuste `stretch` 0, kdy je elipsa kruhem a výsledek skoro stejný jako `Generalized`, jen výseče jsou natočené podle tečny, a pak 2. Kreslený vzhled z vrstvy `Anisotropic` místo `Kuwahara` (📖 v sekci 4) vypadá jako malba s obrysy.
+Ve vrstvě `Anisotropic` vedou tahy podél srsti a obrys oka zůstane hladký. Zkuste `stretch` 0, kdy je elipsa kruhem a výsledek skoro stejný jako `Generalized`, jen výseče jsou natočené podle tečny, a pak 2.
 
 @img(kuwahara_compare.png, 1000, Výřez oka kočky čtyřikrát: fotka, Kuwahara s poloměrem 4, Generalized a anizotropní Kuwahara s poloměrem 6)
 
@@ -1513,6 +1517,52 @@ Ve vrstvě `Anisotropic` vedou tahy podél srsti a obrys oka zůstane hladký. Z
 <details><summary>🔑 Odpověď</summary>
 
 Podél tečny se barva skoro nemění, a tak se tam dá průměrovat daleko a hrana se nerozmaže. Elipsa protažená podél gradientu by hranu přecházela a každá výseč by kus hrany zahrnula, takže by žádná nebyla klidná.
+
+</details>
+
+</details>
+
+### Čáry podél toku
+
+Tečna hran poslouží i čarám. XDoG rozmazává do všech stran, a tak se čára na srsti nebo na zašuměném obrysu rozpadne na kousky. Kang, Lee a Chui v roce 2007 proto DoG rozdělili na dva jednorozměrné kroky, jeden napříč hrany a druhý podél ní (*flow-based DoG*, FDoG):
+
+1. **Napříč** hledá hranu DoG. Kernel `Across` vezme úsečku, která pixelem prochází kolmo k tečně, ve směru $n = (-t_y,\ t_x)$, a obě Gaussova rozmazání, $G_\sigma$ i $G_{k\sigma}$, spočítá jen po ní. Úzké zapíše do červené a široké do zelené, stejně jako `Blurs` v sekci 1.
+2. **Podél** se obě rozmazání zprůměrují. Kernel `FDoG` jde z pixelu krok po kroku po tečně oběma směry a v každém bodě přičte hodnotu vrstvy `Across`. Krok $i$ má Gaussovu váhu $e^{-i^2 / (2\,\text{reach}^2)}$, takže `reach` je délka tahu, přes který se průměruje. Podél hrany se světlost skoro nemění, a tak průměr hranu nerozmaže. Jen spojí přerušované kousky čáry a utlumí chlupy, které vedou napříč.
+3. Z obou průměrů $g_\sigma$ a $g_{k\sigma}$ spočítá `FDoG` XDoG ze sekce 2, $S = (1 + p)\, g_\sigma - p\, g_{k\sigma}$, a pošle ho přes měkký práh.
+
+@img(fdog_frame.png, 760, Výřez obrysu oka kočky zblízka: oranžová proudnice vede z pixelu po tečně oběma směry a tečky se zmenšují s vahou kroku, modré úsečky napříč toku ukazují, kudy rozmazává kernel Across)
+
+Křivka, po které `FDoG` jde, je **proudnice** (*streamline*) vrstvy `Flow`. Bod $c$ se v každém kroku posune o tečnu v pixelu, ve kterém právě leží, tedy o jeden pixel:
+
+$$c_0 = \text{střed pixelu}, \qquad c_{i+1} = c_i + t(c_i)$$
+
+**Znaménko tečny.** Strukturní tenzor nerozliší $t$ a $-t$, obě leží podél stejné hrany. Ve vrstvě `Flow` se proto znaménko mezi sousedními pixely může překlopit a proudnice by udělala krok tam a hned zpátky. `FDoG` si pamatuje předchozí krok `before`, a když nová tečna míří proti němu, `dot(t, before) < 0`, otočí ji.
+
+Oba kernely jsou hotové a napsané celé, jako `Toon` v sekci 3. Spusťte je.
+""")
+
+code(ACROSS)
+
+code(FDOG)
+
+md(r"""
+@img(fdog_compare.png, 1000, Výřez oka kočky dvakrát: XDoG má na srsti přerušované kousky čar, FDoG souvislé tahy podél srsti a hladší obrys oka)
+
+Vrstva `FDoG` má stejné čáry jako `XDoG`, ale tahy jsou souvislé a vedou podél srsti. Zkuste v prvním řádku buňky `FDoG` hodnotu `reach`, tedy délku tahu, a v prvním řádku buňky `Across` hodnotu `sigma`, tedy tloušťku čar.
+
+**Malba s obrysy.** Obě použití toku jdou spojit. V buňce `Toon` ze sekce 3 změňte první řádek na
+
+```
+%%gmacs "Anisotropic" -> "Toon" lines=FDoG levels=5
+```
+
+a spusťte ji znovu. Plochy jsou z anizotropní Kuwahary a obrysy z čar podél toku.
+
+<details><summary>❓ Otázka: proč se rozmazání dělají napříč a pak podél a ne obě najednou?</summary>
+
+<details><summary>🔑 Odpověď</summary>
+
+Napříč a podél chceme každé rozmazání jinak dlouhé. Napříč krátké se $\sigma$, aby DoG našel hranu a čára zůstala tenká. Podél dlouhé přes `reach` kroků, aby se kousky spojily. Jedno rozmazání do všech stran má jen jednu délku. A podél se jde po křivce, která se ohýbá s obrysem, což žádné pevné jádro neumí.
 
 </details>
 
@@ -1612,36 +1662,9 @@ Jeden pixel uprostřed buňky by byl šum fotky, a každá tečka by dostala jin
 </details>
 """)
 
-# --- 9. Flow lines ----------------------------------------------------------------
+# --- 9. Sketch --------------------------------------------------------------------
 md(r"""
-## 9. Čáry podél hran (nepovinné)
-
-XDoG z druhé sekce rozmazává do všech směrů, a tak kolem hran zůstávají přerušované kousky. Kdyby se čáry vedly **podél** hran, spojily by se do plynulých tahů štětce. Tomu se říká DoG řízené tokem (*flow-based DoG*, Kang, Lee a Chui, 2007, v Acerolově repozitáři také). Tečnu hran už máme ve vrstvě `Flow` ze sekce 6.
-
-Kernel `Across` vezme čáru kolmou k toku a obě rozmazání udělá jen po ní, **napříč** tahu. Pak kernel `FDoG` ta dvě rozmazání **zprůměruje podél** toku, krok po kroku oběma směry, a z výsledku udělá XDoG ze sekce 2. Oba kernely jsou celé a kód mají sbalený.
-""")
-
-code(ACROSS, hidden=True)
-
-code(FDOG, hidden=True)
-
-md(r"""
-Vrstva `FDoG` má stejné čáry jako `XDoG`, ale tahy jsou souvislé a vedou podél srsti. Zkuste `reach` v prvním řádku buňky `FDoG` (délka tahu) a `sigma` v buňce `Across`.
-
-<details><summary>❓ Otázka: proč se rozmazání dělají napříč a pak podél a ne obě najednou?</summary>
-
-<details><summary>🔑 Odpověď</summary>
-
-Napříč tahu je třeba najít hranu, a tak se obraz rozmazává jen tam. Podél tahu hrana nic neříká, a tak se tam průměruje bez obav, čímž se spojí přerušované kousky. Obyčejné Gaussovo rozmazání do všech směrů by hranu rozmazalo i podél ní.
-
-</details>
-
-</details>
-""")
-
-# --- 10. Sketch --------------------------------------------------------------------
-md(r"""
-## 10. Skica tužkou (nepovinné)
+## 9. Skica tužkou (nepovinné)
 
 Poslední styl je trik z Photoshopu, **color dodge** s rozmazanou kopií. Světlost se vydělí vlastním rozmazáním: na ploché ploše je podíl 1 (bílá), na tmavé straně hrany pod 1:
 
@@ -1652,9 +1675,9 @@ Kernel je hotový. Zkuste `sigma`, velikost detailu, který se kreslí, a `gain`
 
 code(SKETCH)
 
-# --- 11. NumPy and Krita -----------------------------------------------------------
+# --- 10. NumPy and Krita -----------------------------------------------------------
 md(r"""
-## 11. Do Krity
+## 10. Do Krity
 
 Krita pouští filtry v NumPy, takže čtyři styly jsou níže přepsané do NumPy. Spusťte obě buňky. První obsahuje konstanty, texturu tahů ze souboru `imgs/5/hatch_strokes.npz`, převody barev z úvodní lekce a rozmazání `blur` z lekce 3, druhá styly `xdog`, `toon`, `hatch`, `halftone` a `apply`.
 """)
@@ -1706,10 +1729,10 @@ md(r"""
 
 - Rozdíl dvou Gaussových rozmazání je pásmová propust: nechá detaily mezi dvěma velikostmi. XDoG ho zesílí a pošle přes měkký práh, výsledek jsou čáry tuší.
 - Kreslený vzhled je posterizovaná světlost krát čáry.
-- Kuwahara vyhladí plochy a nechá hrany. Zobecněná verze skládá osm měkkých výsečí kruhu podle toho, jak jsou klidné, a anizotropní protáhne kruh v elipsu podél tečny hran ze strukturního tenzoru.
+- Kuwahara vyhladí plochy a nechá hrany. Zobecněná verze skládá osm měkkých výsečí kruhu podle toho, jak jsou klidné.
+- Tečna hran ze strukturního tenzoru vede tahy i čáry. Anizotropní Kuwahara protáhne kruh v elipsu podél ní a FDoG rozmaže napříč hrany a zprůměruje podél ní, takže se kousky čar spojí.
 - Šrafování vrství ručně kreslenou texturu tahů otočenou do různých směrů, každá vrstva se zapíná od tmavšího tónu, a přes šrafy kreslí obrysy z XDoG.
 - Rastr kreslí tečku s plochou podle pokrytí, každá barva CMYK na mřížce jiného úhlu, aby nevzniklo moiré.
-- Tok hran dovolí vést podél hran i čáry.
 
 <details><summary>📖 Co jsme vynechali</summary>
 
