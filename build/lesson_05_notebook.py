@@ -1395,7 +1395,7 @@ md(r"""
 Klasická Kuwahara má dvě slabiny, obě dobře vidět s velkým `radius`. Čtverce mají rovné strany, takže malba se skládá z hranatých kousků. A pixel vezme průměr jen jednoho čtverce, takže když o pixel vedle vyhraje jiný čtverec, barva přeskočí. Papari, Petkov a Campisi filtr v roce 2007 zobecnili (*generalized Kuwahara*) a změnili obojí:
 
 1. Místo čtyř čtverců je kolem pixelu kruh o poloměru `radius`, rozdělený na **osm výsečí**. Výseče nemají ostré hranice, sousední se trochu překrývají a váha bodu plynule klesá k okraji kruhu.
-2. Místo jedné vítězné výseče se zprůměrují **všechny**, každá s hlasem podle toho, jak je klidná. Klidná výseč má velký hlas, neklidná skoro žádný.
+2. Místo jedné vítězné výseče se zprůměrují **všechny**, každá s vlivem podle toho, jak je klidná. Klidná výseč má na výsledek velký vliv, neklidná skoro žádný.
 
 @img(kuwahara_sectors.png, 1000, Čtyři čtverce klasické Kuwahary, váha jedné měkké výseče jako obrázek a osm výsečí přes sebe v kruhu)
 
@@ -1414,15 +1414,15 @@ Papari a kol. dostali měkké výseče tak, že ostrou výseč rozmazali Gaussem
 
 **Průměr a rozptyl výseče** se počítají jako v sekci 4, jen s vahami. Průměrná barva je $m_k = \sum w_k\, c \,/\, \sum w_k$ pro barvy $c$ v lineárním RGB a rozptyl $\sigma_k^2$ světlosti OKLab vyjde stejně z vážených součtů $l$ a $l^2$.
 
-**Hlas výseče.** Výsledek je vážený průměr barev všech osmi výsečí:
+**Vliv výseče.** Výsledek je vážený průměr barev všech osmi výsečí a vliv $\alpha_k$ je váha, se kterou do něj výseč přispěje:
 
 $$\alpha_k = \frac{1}{1 + (h\,\sigma_k^2)^{q/2}}, \qquad \text{barva} = \frac{\sum_k \alpha_k\, m_k}{\sum_k \alpha_k}$$
 
-$h = 1000$ (`HARDNESS`) převede rozptyl světlosti na stupnici kolem 1 a $q$ (`sharpness`) říká, jak rychle hlas s rozptylem klesá. S velkým $q$ dostane skoro všechen hlas nejklidnější výseč, jako v sekci 4. S $q = 1$ hlasují všechny výseče podobně a filtr spíš rozmazává.
+$h = 1000$ (`HARDNESS`) převede rozptyl světlosti na stupnici kolem 1 a $q$ (`sharpness`) říká, jak rychle vliv s rozptylem klesá. S velkým $q$ má skoro celý vliv nejklidnější výseč, jako v sekci 4. S $q = 1$ mají všechny výseče podobný vliv a filtr spíš rozmazává.
 
-@img(kuwahara_say.png, 760, Hlas výseče podle jejího rozptylu pro q rovné 1, 2, 4, 8 a 16, s rostoucím q se křivka mění ve schod)
+@img(kuwahara_say.png, 760, Vliv výseče podle jejího rozptylu pro q rovné 1, 2, 4, 8 a 16, s rostoucím q se křivka mění ve schod)
 
-Kernel je hotový. Pole `m[8]` a `s[8]` drží součty osmi výsečí, `sector_weight` je parabola výše a poslední cyklus složí výseče podle hlasu. Spusťte ho a porovnejte vrstvu `Generalized` s vrstvou `Kuwahara`. Pak zkuste `sharpness` 1 a 16 a `radius` 8.
+Kernel je hotový. Pole `m[8]` a `s[8]` drží součty osmi výsečí, `sector_weight` je parabola výše a poslední cyklus složí výseče podle jejich vlivu. Spusťte ho a porovnejte vrstvu `Generalized` s vrstvou `Kuwahara`. Pak zkuste `sharpness` 1 a 16 a `radius` 8.
 """)
 
 code(GENERALIZED)
@@ -1432,7 +1432,7 @@ md(r"""
 
 <details><summary>🔑 Odpověď</summary>
 
-S $q = 1$ klesá hlas s rozptylem pomalu, a tak se osm výsečí průměruje skoro stejně, což je rozmazání kruhem. Výseče, které leží přes hranu, mají ale velký rozptyl a i s $q = 1$ menší hlas než výseče na jedné straně hrany. Hrana se proto rozmaže méně než Gaussem stejné velikosti.
+S $q = 1$ klesá vliv s rozptylem pomalu, a tak se osm výsečí průměruje skoro stejně, což je rozmazání kruhem. Výseče, které leží přes hranu, mají ale velký rozptyl a i s $q = 1$ menší vliv než výseče na jedné straně hrany. Hrana se proto rozmaže méně než Gaussem stejné velikosti.
 
 </details>
 

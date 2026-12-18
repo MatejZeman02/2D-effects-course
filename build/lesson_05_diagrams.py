@@ -439,9 +439,9 @@ def kuwahara_say():
         ax.plot(var, 1 / (1 + (nb.HARDNESS * var) ** (q / 2)), color=colour, lw=2.2 if q == nb.SHARPNESS else 1.5,
                 label=f"q = {q}" + (", výchozí" if q == nb.SHARPNESS else ""))
     ax.axvline(1 / nb.HARDNESS, color=GREY, lw=0.8, ls="--")
-    ax.text(1 / nb.HARDNESS + 0.00005, 0.92, "$h\\,\\sigma^2 = 1$: hlas 0.5", fontsize=9, color=GREY)
+    ax.text(1 / nb.HARDNESS + 0.00005, 0.92, "$h\\,\\sigma^2 = 1$: vliv 0.5", fontsize=9, color=GREY)
     ax.set_xlabel("rozptyl světlosti ve výseči $\\sigma_k^2$")
-    ax.set_ylabel("hlas výseče $\\alpha_k$")
+    ax.set_ylabel("vliv výseče $\\alpha_k$")
     ax.set_xlim(0, 0.004)
     ax.set_ylim(0, 1.05)
     ax.legend(frameon=False, fontsize=9)
