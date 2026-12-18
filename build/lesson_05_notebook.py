@@ -11,6 +11,7 @@ A picture from imgs/5 is written as @img(file, width, alt text).
 The solutions are constants near the top, so the markdown shows exactly the
 code that test_lesson_05.py runs.
 """
+import math
 import re
 import textwrap
 from pathlib import Path
@@ -25,8 +26,13 @@ SIGMA, K = 1.5, 1.6           # the two blurs, sigma and k sigma
 P, EPSILON, PHI = 20.0, 0.5, 10.0
 LEVELS = 5
 RADIUS = 4                    # Kuwahara's opening radius
-SCALE, ANGLE, PRESSURE, LIGHTEST = 0.75, 45.0, 1.5, 0.75   # the hatching's opening values
-BAND = 0.17                   # the lightness a hatching layer needs to go from nothing to full ink
+GEN_RADIUS, SHARPNESS, STRETCH = 6, 8.0, 1.0   # the generalized and anisotropic Kuwahara's opening values
+ZETA, GAMMA = 0.1, 3 * math.pi / 16   # how far each sector reaches past the centre, and where its weight ends
+ETA = (ZETA + math.cos(GAMMA)) / math.sin(GAMMA) ** 2   # the bend of the sector's parabola that ends it there
+HARDNESS = 1000.0             # how fast a sector's say falls as its lightness varies more
+SCALE, ANGLE, PRESSURE, LIGHTEST = 0.75, 45.0, 1.5, 0.72   # the hatching's opening values
+BAND = 0.12                   # the lightness a hatching layer needs to go from nothing to full ink
+TURN = (0.0, 60.0, -60.0, 90.0)   # each hatching layer's angle from the first
 PENS = ("Dense", "Wavy", "Long")  # the hatch textures in imgs/5/hatch_strokes.png, red, green and blue
 BASE = (57.0, 90.0, 45.0)     # the direction of each texture's strokes, as build/lesson_05_strokes.py prints it
 TILE = 512                    # the textures' size
@@ -196,9 +202,115 @@ def pixel(ivec2 at) -> vec4:
     best = calmer(best, quadrant(at, ivec2(1, 1)))
     return vec4(linear_srgb_to_srgb(best.rgb), 1.0)"""
 
+# The generalized Kuwahara, given finished, and the anisotropic one, whose to_disc is the task. Both
+# come from one template, so they differ only where the flow comes in.
+_AXES = ", ".join(f"vec2({math.cos(k * math.pi / 4):.4f}, {math.sin(k * math.pi / 4):.4f})" for k in range(8))
+
+ELLIPSE_STUB = """\
+    # TODO: d along the tangent and across it, divided by the ellipse's half axes a and b
+    return d / float(radius)"""
+
+SOLUTION_ELLIPSE = """\
+    vec2 t = f.xy * 2.0 - 1.0
+    vec2 n = vec2(-t.y, t.x)
+    float a = float(radius) * (1.0 + stretch * f.z)
+    float b = float(radius) / (1.0 + stretch * f.z)
+    return vec2(dot(d, t) / a, dot(d, n) / b)"""
+
+
+def _sectors_kernel(anisotropic):
+    """The generalized Kuwahara's cell, or with anisotropic the cell that stretches its disc along the flow."""
+    if anisotropic:
+        first = '%%gmacs "chelsea" -> "Anisotropic" flow=Flow halo=0'
+        image = "\nimage flow: readonly\n"
+        stretch = f"\nuniform float stretch: hint_range(0, 2) = {STRETCH}"
+        to_disc = f"""
+
+
+# The offset d, in pixels, where the ellipse around the pixel is the unit disc. f is the layer Flow
+# at the pixel: in .xy the tangent, moved from -1..1 to 0..1, in .z how clear its direction is.
+def to_disc(vec2 d, vec4 f) -> vec2:
+{ELLIPSE_STUB}"""
+        head = """    vec4 f = flow[at]
+    int reach = int(ceil(float(radius) * (1.0 + stretch)))   # half the longest ellipse, so the loop covers it
+"""
+        offset = "to_disc(vec2(float(dx), float(dy)), f)"
+    else:
+        first = '%%gmacs "chelsea" -> "Generalized"'
+        image = stretch = to_disc = ""
+        head = "    int reach = radius\n"
+        offset = "vec2(float(dx), float(dy)) / float(radius)"
+    return f"""\
+{first}
+import linear_srgb_color_space
+import oklab_color_space
+{image}
+uniform int radius: hint_range(2, 8) = {GEN_RADIUS}
+uniform float sharpness: hint_range(1, 16) = {SHARPNESS}{stretch}
+
+const ivec2 SIZE = ivec2({WIDTH}, {HEIGHT})
+const float ZETA = {ZETA}
+const float ETA = {ETA:.4f}
+const float HARDNESS = {HARDNESS}
+const vec2 AXIS[8] = vec2[8]({_AXES})
+
+
+# The linear colour of the photo at p, the nearest edge pixel past the canvas.
+def colour(ivec2 p) -> vec3:
+    ivec2 q = clamp(p, ivec2(0), SIZE - 1)
+    return srgb_to_linear_srgb(src[q].rgb)
+
+
+# The weight sector k gives the point v of the unit disc, before the sectors share it out:
+# the inside of a parabola that opens along the sector's axis, squared so its edge is soft.
+def sector_weight(vec2 v, int k) -> float:
+    vec2 d = AXIS[k]
+    float along = dot(v, d)
+    float across = dot(v, vec2(-d.y, d.x))
+    float z = max(along + ZETA - ETA * across * across, 0.0)
+    return z * z{to_disc}
+
+
+def pixel(ivec2 at) -> vec4:
+{head}    vec4 m[8]                           # each sector's weighted sum of colours, and in .a of its weights
+    vec2 s[8]                           # each sector's weighted sums of the lightness and of its square
+    for k in range(8):
+        m[k] = vec4(0.0)
+        s[k] = vec2(0.0)
+    for dy in range_inclusive(-reach, reach):
+        for dx in range_inclusive(-reach, reach):
+            vec2 v = {offset}
+            if dot(v, v) <= 1.0:
+                vec3 c = colour(at + ivec2(dx, dy))
+                float l = linear_srgb_to_oklab(c).x
+                float w[8]
+                float sum = 0.0
+                for k in range(8):
+                    w[k] = sector_weight(v, k)
+                    sum += w[k]
+                float g = exp(-dot(v, v)) / sum     # the point shared out, fading towards the rim
+                for k in range(8):
+                    m[k] += vec4(c, 1.0) * w[k] * g
+                    s[k] += vec2(l, l * l) * w[k] * g
+    # Each sector's mean colour, with a say that falls fast as its lightness varies more.
+    vec3 total = vec3(0.0)
+    float says = 0.0
+    for k in range(8):
+        float mean = s[k].x / m[k].a
+        float variance = max(s[k].y / m[k].a - mean * mean, 0.0)
+        float say = 1.0 / (1.0 + pow(HARDNESS * variance, 0.5 * sharpness))
+        total += say * m[k].rgb / m[k].a
+        says += say
+    return vec4(linear_srgb_to_srgb(total / says), 1.0)"""
+
+
+GENERALIZED = _sectors_kernel(False)
+ANISOTROPIC = _sectors_kernel(True)
+
 # Hatching, given finished. Four turned layers of a hand-drawn hatch texture, each from a darker tone than the last.
 _PENS = ", ".join(f'"{name}"' for name in PENS)
 _BASE = ", ".join(f"{degrees:.1f}" for degrees in BASE)
+_TURN = ", ".join(f"{degrees:.1f}" for degrees in TURN)
 
 # The hatch textures and the reading of one turned layer, shared by the hatching kernel and the goal,
 # which names its own uniforms: pen picks the texture's channel and scale sizes it.
@@ -227,11 +339,12 @@ def layer_ink(vec2 p, float degrees, float amount) -> float:
     return clamp(amount * (1.0 - pen_at(u)), 0.0, 1.0)"""
 
 HATCH = f"""\
-%%gmacs "chelsea" -> "Hatching" strokes=hatch_strokes halo=0
+%%gmacs "chelsea" -> "Hatching" strokes=hatch_strokes lines=XDoG halo=0
 import linear_srgb_color_space
 import oklab_color_space
 
 image strokes: readonly
+image lines: readonly
 
 uniform int pen: hint_enum({_PENS}) = 0
 uniform float scale: hint_range(0.4, 2) = {SCALE}
@@ -245,7 +358,7 @@ const int PHOTO = 1
 const ivec2 SIZE = ivec2({WIDTH}, {HEIGHT})
 const float TILE = {TILE:.1f}
 const float BASE[3] = float[3]({_BASE})
-const float TURN[4] = float[4](0.0, 90.0, -45.0, 45.0)
+const float TURN[4] = float[4]({_TURN})
 const float BAND = {BAND}
 
 
@@ -276,17 +389,14 @@ def pixel(ivec2 at) -> vec4:
     for i in range(4):
         float s = clamp((lightest - BAND * float(i) - t) / BAND, 0.0, 1.0)
         open *= 1.0 - layer_ink(p, angle + TURN[i], pressure * s)
+    open *= lines[at].r                 # the outlines of section 2 on top
     match under:
         case WHITE_PAPER:
             return vec4(vec3(open), 1.0)
         case PHOTO:
             return vec4(mix(vec3(1.0), src[at].rgb, 0.5) * open, 1.0)"""
 
-SCREEN_DOT_STUB = """\
-    # TODO: a disc whose area is coverage of the cell, soft at the edge by one pixel
-    return 0.0"""
-
-SOLUTION_SCREEN_DOT = """\
+SCREEN_DOT = """\
     float r = sqrt(coverage / 3.14159265) * cell
     return clamp(r - length(offset) * cell + 0.5, 0.0, 1.0) * min(2.0 * r, 1.0)"""
 
@@ -341,7 +451,7 @@ def coverage_of(vec3 lin, int channel) -> float:
 # One dot of a screen: offset is the pixel's place in its cell from the cell's centre,
 # in cells, each coordinate from -0.5 to 0.5. Returns 1 inside the dot and 0 outside.
 def screen_dot(vec2 offset, float coverage) -> float:
-{SCREEN_DOT_STUB}
+{SCREEN_DOT}
 
 
 # The ink of one screen at pixel position p: the screen turned by degrees, a dot in each cell.
@@ -693,7 +803,7 @@ from pathlib import Path
 K = {K}                              # the second blur is K times wider
 PRESSURE, LIGHTEST = {PRESSURE}, {LIGHTEST}    # the hatching's ink per layer and where its first layer starts
 BAND = {BAND}                          # the lightness a hatching layer needs to go from nothing to full ink
-TURN = (0.0, 90.0, -45.0, 45.0)      # each hatching layer's angle from the first
+TURN = {TURN!r}      # each hatching layer's angle from the first
 BASE = {BASE!r}       # the direction of the strokes in each texture of STROKES, in degrees
 SCREEN = (15.0, 75.0, 0.0, 45.0)     # the angles of the cyan, magenta, yellow and black screens
 LUMA = 4                             # the one ink of a black and white print
@@ -727,8 +837,9 @@ def apply(img, style, sigma, p, epsilon, phi, levels, scale, angle, on_photo, ce
     elif style == "Ink":
         out[..., :3] = xdog(lightness(img), sigma, p, epsilon, phi)[..., None]
     elif style == "Hatching":
+        L = lightness(img)
         paper = 0.5 + 0.5 * img[..., :3] if on_photo else 1.0
-        out[..., :3] = paper * hatch(lightness(img), scale, angle)[..., None]
+        out[..., :3] = paper * (hatch(L, scale, angle) * xdog(L, sigma, p, epsilon, phi))[..., None]
     else:
         out[..., :3] = halftone(img, cell, inks)
     return out'''
@@ -767,7 +878,7 @@ const float BAND = {BAND}
 const int PEN = 0                   # the Dense texture
 const float TILE = {TILE:.1f}
 const float BASE[3] = float[3]({_BASE})
-const float TURN[4] = float[4](0.0, 90.0, -45.0, 45.0)
+const float TURN[4] = float[4]({_TURN})
 const float SCREEN[4] = float[4](15.0, 75.0, 0.0, 45.0)
 
 
@@ -827,7 +938,7 @@ def tone(ivec2 at) -> float:
 {HATCH_TEXTURE.format(pen="PEN", scale="hatching_scale")}
 
 
-# Four turned layers of the dense hatch texture, each starting at a darker lightness.
+# Four turned layers of the dense hatch texture, each starting at a darker lightness, and the lines on top.
 def hatching(ivec2 at) -> vec3:
     vec2 p = vec2(at) + 0.5
     float t = tone(at)
@@ -835,6 +946,7 @@ def hatching(ivec2 at) -> vec3:
     for i in range(4):
         float s = clamp((LIGHTEST - BAND * float(i) - t) / BAND, 0.0, 1.0)
         open *= 1.0 - layer_ink(p, hatching_angle + TURN[i], PRESSURE * s)
+    open *= lines(at)
     if hatching_on_photo:
         return mix(vec3(1.0), src[at].rgb, 0.5) * open
     return vec3(open)
@@ -915,7 +1027,7 @@ def answer(snippet, lang="python"):
 md(r"""
 # Lekce 5: Stylizace, kresba tuší a kreslený vzhled
 
-Na konci lekce budete mít v Kritě filtr se čtyřmi styly: kresbu tuší, kreslený obrázek s plochými barvami a obrysy, šrafování jako v rytině a barevný tiskový rastr jako v novinách. Postavíte ho z věcí, které už umíte: dvou rozmazání z lekce 3, jejich rozdílu, posterizace z lekce 1 a tečkování z lekce 1, jen s tečkami, které mají velikost. Navíc napíšete Kuwaharův filtr, který z fotky udělá malbu, a v nepovinných sekcích si vyzkoušíte čáry vedené podél hran.
+Na konci lekce budete mít v Kritě filtr se čtyřmi styly: kresbu tuší, kreslený obrázek s plochými barvami a obrysy, šrafování jako v rytině a barevný tiskový rastr jako v novinách. Postavíte ho z věcí, které už umíte: dvou rozmazání z lekce 3, jejich rozdílu, posterizace z lekce 1 a tečkování z lekce 1, jen s tečkami, které mají velikost. Nejvíc času strávíte s Kuwaharovým filtrem, který z fotky udělá malbu: napíšete ho, uvidíte jeho zobecněnou verzi s měkkými výsečemi a natočíte ji podél hran fotky. V nepovinných sekcích si vyzkoušíte čáry vedené podél hran a skicu tužkou.
 
 Spusťte buňku. Otevře v Sáře nový dokument v sRGB s plátnem 902 × 600, v něm texturu tahů pro šrafování jako vrstvu `hatch_strokes` a nad ní testovací fotku jako vrstvu `chelsea`.
 """)
@@ -941,21 +1053,24 @@ md(r"""
 | `tanh(x)` | hyperbolický tangens, plynulý schod od −1 do 1 | 2 |
 | `image lines: readonly` a `lines=XDoG` na prvním řádku | druhý vstup celého kernelu, vrstva `XDoG` pod jménem `lines` | 3 |
 | `int levels` pod `params:` a `levels=5` na prvním řádku | celočíselný parametr celého kernelu a jeho hodnota | 3 |
-| `image strokes: readonly` a `strokes=hatch_strokes halo=0` v kernelu s funkcí `pixel` | druhý vstup i v krátkém kernelu, s `halo=0` | 5 |
-| `mod(x, y)` | zbytek po dělení, kladný i pro záporné `x`, takže textura se opakuje | 5 |
-| `lin[channel]` | složka vektoru podle čísla, které se spočítá za běhu | 5, 6 |
-| `atan(y, x)` | úhel vektoru $(x, y)$ v radiánech, od −π do π | 7 |
+| `vec4 m[8]` a `m[k]` | pole osmi hodnot v kernelu a jeho prvek | 5 |
+| `const vec2 AXIS[8] = vec2[8](...)` | pevné pole vektorů | 5 |
+| `pow(x, y)` | $x$ na $y$ | 5 |
+| `atan(y, x)` | úhel vektoru $(x, y)$ v radiánech, od −π do π | 6 |
+| `image flow: readonly` a `flow=Flow halo=0` v kernelu s funkcí `pixel` | druhý vstup i v krátkém kernelu, s `halo=0` | 6, 7 |
+| `mod(x, y)` | zbytek po dělení, kladný i pro záporné `x`, takže textura se opakuje | 7 |
+| `lin[channel]` | složka vektoru podle čísla, které se spočítá za běhu | 7, 8 |
 
 **NumPy**
 
 | Volání | Co dělá | Sekce |
 |---|---|---|
-| `np.tanh(a)` | hyperbolický tangens po prvcích | 9 |
-| `np.meshgrid(x, y)` | dvě pole `(h, w)` se souřadnicemi $x$ a $y$ každého pixelu | 9 |
-| `a % 1.0` | zlomková část po prvcích, jako `fract` v kernelu | 9 |
-| `np.hypot(x, y)` | délka vektoru po prvcích | 9 |
-| `np.load(path)["strokes"]` | načte pole uložené v souboru `.npz` | 9 |
-| `soft[iy, ix]` | z pole vybere hodnotu na každé dvojici souřadnic najednou | 9 |
+| `np.tanh(a)` | hyperbolický tangens po prvcích | 11 |
+| `np.meshgrid(x, y)` | dvě pole `(h, w)` se souřadnicemi $x$ a $y$ každého pixelu | 11 |
+| `a % 1.0` | zlomková část po prvcích, jako `fract` v kernelu | 11 |
+| `np.hypot(x, y)` | délka vektoru po prvcích | 11 |
+| `np.load(path)["strokes"]` | načte pole uložené v souboru `.npz` | 11 |
+| `soft[iy, ix]` | z pole vybere hodnotu na každé dvojici souřadnic najednou | 11 |
 
 </details>
 """)
@@ -1001,12 +1116,12 @@ Ano, a přesně to je sekce 1, jen s dvěma rozmazáními různé šířky míst
 
 <details><summary>Cannyho detektor hran</summary>
 
-Dává nejlepší tenké čáry, ale pracuje po krocích přes celý obrázek: ztenčí hrany a spojí je prahem s hysterezí, který sleduje řetězy pixelů. Pixel by musel znát výsledek sousedů, a to kernel neumí. Pro nepovinnou sekci 7 platí podobná myšlenka, čáry se tam ale vedou podél hran bez sledování řetězů.
+Dává nejlepší tenké čáry, ale pracuje po krocích přes celý obrázek: ztenčí hrany a spojí je prahem s hysterezí, který sleduje řetězy pixelů. Pixel by musel znát výsledek sousedů, a to kernel neumí. Pro nepovinnou sekci 9 platí podobná myšlenka, čáry se tam ale vedou podél hran bez sledování řetězů.
 </details>
 
 <details><summary>Fotku „vydělit“ její vlastním rozmazáním</summary>
 
-To je trik z Photoshopu zvaný *color dodge*, který z fotky udělá skicu tužkou. Je to nepovinná sekce 8.
+To je trik z Photoshopu zvaný *color dodge*, který z fotky udělá skicu tužkou. Je to nepovinná sekce 10.
 </details>
 
 </details>
@@ -1027,7 +1142,7 @@ Funguje a je to základ sekce 3. Na fotce s texturou ale každý pixel padne na 
 
 <details><summary>Vyhladit plochy a nechat hrany</summary>
 
-Přesně to dělá Kuwaharův filtr v sekci 4.
+Přesně to dělá Kuwaharův filtr v sekcích 4 až 6.
 </details>
 
 </details>
@@ -1050,12 +1165,12 @@ Dělá tečky podle světlosti, ale každá je velká jeden pixel a jejich velik
 
 <details><summary>Čáry, kterých je víc, čím je tma</summary>
 
-Ano, to je šrafování. Jedna sada čar ale dá jen dvě úrovně, a tak se vrství víc sad v různých směrech. Sekce 5.
+Ano, to je šrafování. Jedna sada čar ale dá jen dvě úrovně, a tak se vrství víc sad v různých směrech. Sekce 7.
 </details>
 
 <details><summary>Mřížka teček s poloměrem podle světlosti</summary>
 
-Ano, rastr. Pro barvu se tiskne čtyřmi barvami zvlášť, každá s vlastní mřížkou. Sekce 6.
+Ano, rastr. Pro barvu se tiskne čtyřmi barvami zvlášť, každá s vlastní mřížkou. Sekce 8.
 </details>
 
 </details>
@@ -1256,64 +1371,197 @@ a spusťte ji znovu. Zkuste také `Blurs` z vrstvy `Kuwahara`, aby i čáry byly
 
 </details>
 
-<details><summary>❓ Otázka: proč se s <code>radius = 8</code> objeví hranaté skvrny a proč se Kuwahara v praxi mění?</summary>
+<details><summary>❓ Otázka: proč se s <code>radius = 8</code> objeví hranaté skvrny?</summary>
 
 <details><summary>🔑 Odpověď</summary>
 
-Čtverce mají rovné strany a pevné směry, takže výsledek se skládá z kousků čtverců, hlavně tam, kde se nejklidnější čtverec mění skokem. Varianty, které se používají, mění tvar oblasti: kruhové výseče s plynulými vahami (*generalised Kuwahara*) a výseče protažené podél hrany (*anisotropic Kuwahara*), jak to ukazuje Acerola v repozitáři Post-Processing. Směr hrany spočítáme v nepovinné sekci 7.
+Čtverce mají rovné strany a pevné směry, takže malba se skládá z kousků čtverců. A pixel bere průměr jediného čtverce: když o pixel vedle vyhraje jiný čtverec, barva skokem přeskočí. Obojí řeší další sekce.
 
 </details>
 
 </details>
 """)
 
-# --- 5. Hatching ------------------------------------------------------------------
+# --- 5. Generalized Kuwahara ------------------------------------------------------
 md(r"""
-## 5. Šrafování
+## 5. Generalized Kuwahara: měkké výseče
 
-Šrafování (*hatching*) kreslí tmavá místa hustšími čarami, jako rytina nebo pero. Potřebujeme čáry, jejichž hustota sleduje světlost fotky. **Naivní pokus:** jedna sada rovnoběžných čar, nakreslená všude, kde je světlost pod 0.5. Vyjdou dvě úrovně, čáry nebo papír, a okraj mezi nimi je ostrý. Lepší je vrstvit sady čar v různých směrech, každou od tmavšího tónu než předchozí, a čáry tam, kde se tón blíží prahu vrstvy, nechat zeslabit.
+Klasická Kuwahara má dvě slabiny, obě dobře vidět s velkým `radius`. Čtverce mají rovné strany, takže malba se skládá z hranatých kousků. A pixel vezme průměr jen jednoho čtverce, takže když o pixel vedle vyhraje jiný čtverec, barva přeskočí. Papari, Petkov a Campisi filtr v roce 2007 zobecnili (*generalized Kuwahara*) a změnili obojí:
 
-@img(hatch_layers.png, 1000, Jedna vrstva tahů pod prahem světlosti dává ostré skvrny, čtyři otočené vrstvy tahů dají plynulé stínování)
+1. Místo čtyř čtverců je kolem pixelu kruh o poloměru `radius`, rozdělený na **osm výsečí**. Výseče nemají ostré hranice, sousední se trochu překrývají a váha bodu plynule klesá k okraji kruhu.
+2. Místo jedné vítězné výseče se zprůměrují **všechny**, každá s hlasem podle toho, jak je klidná. Klidná výseč má velký hlas, neklidná skoro žádný.
 
-Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `lines` v sekci 3: řádek `image strokes: readonly` a `strokes=hatch_strokes` na prvním řádku buňky. Jde to i v kernelu s funkcí `pixel`, jen s `halo=0` na prvním řádku. Krátký kernel v Sáře 1.0.0-alpha.1 čte druhý vstup posunutý o šířku hala z lekce 3, a bez hala je posun nulový. Halo tu stejně není potřeba, protože funkce `light` drží čtení fotky přes `clamp` uvnitř plátna. Posuvník `pen` vybírá kanál, tedy texturu.
+@img(kuwahara_sectors.png, 1000, Čtyři čtverce klasické Kuwahary, váha jedné měkké výseče jako obrázek a osm výsečí přes sebe v kruhu)
+
+**Váha výseče.** Bod v okolí pixelu má posun $d$ v pixelech. V kruhu o poloměru 1 je to $v = d / \text{radius}$. Výseč $k$ má osu $a_k$ pod úhlem $45° \cdot k$ a váhu jí dává vnitřek paraboly, která se otevírá podél osy:
+
+$$z_k = v \cdot a_k + \zeta - \eta\, (v \cdot a_k^\perp)^2, \qquad w_k = \max(z_k,\, 0)^2$$
+
+$v \cdot a_k$ je vzdálenost bodu podél osy a $v \cdot a_k^\perp$ napříč, $a_k^\perp$ je osa otočená o 90°. Čím dál leží bod od osy do strany, tím víc mu parabola ubere, až na nulu. $\zeta = 0.1$ posune všechny paraboly kousek za střed, takže pixel uprostřed patří trochu do každé výseče. $\eta$ je zvolené tak, aby váha na okraji kruhu skončila $3\pi/16$ od osy, tedy 33.75°. Výseč je široká 45°, takže se se sousední na každé straně překrývá o 11.25°. Druhá mocnina dá okraji výseče měkký náběh.
+
+Osm vah se v každém bodě vydělí svým součtem, aby se bod mezi výseče rozdělil celý, a vynásobí $e^{-|v|^2}$, takže body u okraje kruhu váží méně.
+
+<details><summary>📖 Proč parabola a ne úhel bodu</summary>
+
+Papari a kol. dostali měkké výseče tak, že ostrou výseč rozmazali Gaussem, a váhy si předpočítali do textury. Kyprianidis a kol. je v roce 2010 nahradili parabolou výše, která vyjde skoro stejně a počítá se jen násobením. Úhel bodu by potřeboval `atan` a ostrá hranice výsečí by v malbě nechala čáry.
+</details>
+
+**Průměr a rozptyl výseče** se počítají jako v sekci 4, jen s vahami. Průměrná barva je $m_k = \sum w_k\, c \,/\, \sum w_k$ pro barvy $c$ v lineárním RGB a rozptyl $\sigma_k^2$ světlosti OKLab vyjde stejně z vážených součtů $l$ a $l^2$.
+
+**Hlas výseče.** Výsledek je vážený průměr barev všech osmi výsečí:
+
+$$\alpha_k = \frac{1}{1 + (h\,\sigma_k^2)^{q/2}}, \qquad \text{barva} = \frac{\sum_k \alpha_k\, m_k}{\sum_k \alpha_k}$$
+
+$h = 1000$ (`HARDNESS`) převede rozptyl světlosti na stupnici kolem 1 a $q$ (`sharpness`) říká, jak rychle hlas s rozptylem klesá. S velkým $q$ dostane skoro všechen hlas nejklidnější výseč, jako v sekci 4. S $q = 1$ hlasují všechny výseče podobně a filtr spíš rozmazává.
+
+@img(kuwahara_say.png, 760, Hlas výseče podle jejího rozptylu pro q rovné 1, 2, 4, 8 a 16, s rostoucím q se křivka mění ve schod)
+
+Kernel je hotový. Pole `m[8]` a `s[8]` drží součty osmi výsečí, `sector_weight` je parabola výše a poslední cyklus složí výseče podle hlasu. Spusťte ho a porovnejte vrstvu `Generalized` s vrstvou `Kuwahara`. Pak zkuste `sharpness` 1 a 16 a `radius` 8.
+""")
+
+code(GENERALIZED)
+
+md(r"""
+<details><summary>❓ Otázka: proč vypadá vrstva se <code>sharpness = 1</code> rozmazaně, a hrany přesto drží lépe než Gaussovo rozmazání?</summary>
+
+<details><summary>🔑 Odpověď</summary>
+
+S $q = 1$ klesá hlas s rozptylem pomalu, a tak se osm výsečí průměruje skoro stejně, což je rozmazání kruhem. Výseče, které leží přes hranu, mají ale velký rozptyl a i s $q = 1$ menší hlas než výseče na jedné straně hrany. Hrana se proto rozmaže méně než Gaussem stejné velikosti.
+
+</details>
+
+</details>
+""")
+
+# --- 6. Flow and anisotropic Kuwahara ---------------------------------------------
+md(r"""
+## 6. Anizotropní Kuwahara: tahy podél hran
+
+Kruh je pořád stejný do všech stran. Malíř ale vede štětec podél tvaru, podél chlupů nebo obrysu oka. Kyprianidis, Kang a Döllner proto v roce 2009 protáhli kruh v **elipsu** podél hran (*anisotropic Kuwahara*). Na hraně je elipsa dlouhá a úzká, na ploše bez směru zůstane kruhem. Potřebujeme k tomu pro každý pixel vědět, kam hrana směřuje: **tečnu hran** (*edge tangent flow*).
+
+Směr hrany je kolmý na gradient, který už umíme ze Sobela z lekce 3. Přímo ho ale průměrovat nejde: gradient míří na jednu stranu hrany a na druhé na opačnou, takže by se zrušily. Průměruje se proto jeho čtverec, **strukturní tenzor** (*structure tensor*), který na znaménku nezávisí.
+
+<details><summary>📖 Strukturní tenzor</summary>
+
+Ze Sobelova gradientu $g = (g_x, g_y)$ se v každém pixelu spočítá matice a Gaussem se zprůměruje v okolí o $\sigma$ pixelech:
+
+$$J = G_\sigma * \begin{pmatrix} g_x^2 & g_x g_y \\ g_x g_y & g_y^2 \end{pmatrix}$$
+
+Směr, ve kterém se světlost mění nejvíc, má úhel
+
+$$\theta = \tfrac{1}{2}\, \operatorname{atan2}\!\big(2 J_{xy},\ J_{xx} - J_{yy}\big)$$
+
+a tečna je k němu kolmá, $t = (-\sin\theta,\ \cos\theta)$. Jak jasný směr je, říká $A = \sqrt{(J_{xx} - J_{yy})^2 + 4 J_{xy}^2} \,/\, (J_{xx} + J_{yy})$: 1 na rovné hraně a 0 tam, kde se obraz mění stejně do všech stran.
+</details>
+
+@img(flow_field.png, 760, Úsečky tečny hran na výřezu oka kočky, oranžové tam, kde je směr jasný, modré tam, kde ne)
+
+Kernel `Flow` je hotový. Zapíše tečnu do červené a zelené složky (z $-1$ až 1 převedenou na 0 až 1) a jasnost směru $A$ do modré. Spusťte ho.
+""")
+
+code(FLOW)
+
+md(r"""
+**Elipsa.** Poloosa elipsy podél tečny je $a$, napříč $b$:
+
+$$a = r\,(1 + s A), \qquad b = \frac{r}{1 + s A}$$
+
+$r$ je `radius`, $A$ jasnost směru z vrstvy `Flow` a $s$ (`stretch`) říká, jak moc se elipsa protáhne. Na rovné hraně s $A = 1$ a $s = 1$ je elipsa dvakrát delší a dvakrát užší než kruh a plochu má stejnou. Kde je $A = 0$, zůstane kruh. Kyprianidis a kol. píšou $a = r\,(\alpha + A) / \alpha$, což je totéž se $s = 1 / \alpha$.
+
+@img(kuwahara_ellipses.png, 760, Elipsy anizotropní Kuwahary nad výřezem oka kočky, protažené podél srsti a obrysu oka a kulaté tam, kde směr není jasný)
+
+Výseče z předchozí sekce pak stačí položit do elipsy místo do kruhu. Bod s posunem $d$ se převede do souřadnic, ve kterých je elipsa kruhem o poloměru 1: složka podél tečny se vydělí $a$ a složka napříč $b$:
+
+$$v = \Big(\frac{d \cdot t}{a},\ \frac{d \cdot n}{b}\Big), \qquad n = (-t_y,\ t_x)$$
+
+Zbytek je stejný jako v kernelu `Generalized`, jen cyklus prochází větší čtverec, do kterého se vejde nejdelší elipsa, a body mimo elipsu přeskočí.
+
+Kernel čte vrstvu `Flow` jako druhý vstup, stejně jako `Toon` čte `lines` v sekci 3: řádek `image flow: readonly` a `flow=Flow` na prvním řádku buňky. Jde to i v kernelu s funkcí `pixel`, jen s `halo=0` na prvním řádku. Krátký kernel v Sáře 1.0.0-alpha.1 čte druhý vstup posunutý o šířku hala z lekce 3, a bez hala je posun nulový. Halo tu stejně není potřeba, protože funkce `colour` drží čtení fotky přes `clamp` uvnitř plátna.
+
+### 🎯 Úkol 4: Kuwahara podél toku
+
+Doplňte funkci `to_disc(d, f)`. `d` je posun bodu od pixelu v pixelech, `f` hodnota vrstvy `Flow` v pixelu. Vraťte $v$ podle vzorců výše. Dokud funkce vrací `d / float(radius)`, kernel počítá přesně `Generalized`.
+
+<details><summary>💡 Nápověda</summary>
+
+1. Tečna je `f.xy * 2.0 - 1.0`, jasnost směru `f.z`.
+2. `float a = float(radius) * (1.0 + stretch * f.z)`, `b` je `float(radius)` vydělené stejným činitelem.
+3. Složka podél tečny je `dot(d, t)`, napříč `dot(d, n)`.
+</details>
+
+<details><summary>🔑 Řešení</summary>
+
+""" + answer(SOLUTION_ELLIPSE) + r"""
+</details>
+""")
+
+code(ANISOTROPIC, solve=[(ELLIPSE_STUB, SOLUTION_ELLIPSE)])
+
+md(r"""
+Ve vrstvě `Anisotropic` vedou tahy podél srsti a obrys oka zůstane hladký. Zkuste `stretch` 0, kdy je elipsa kruhem a výsledek skoro stejný jako `Generalized`, jen výseče jsou natočené podle tečny, a pak 2. Kreslený vzhled z vrstvy `Anisotropic` místo `Kuwahara` (📖 v sekci 4) vypadá jako malba s obrysy.
+
+@img(kuwahara_compare.png, 1000, Výřez oka kočky čtyřikrát: fotka, Kuwahara s poloměrem 4, Generalized a anizotropní Kuwahara s poloměrem 6)
+
+<details><summary>❓ Otázka: proč se elipsa protahuje podél tečny a ne podél gradientu?</summary>
+
+<details><summary>🔑 Odpověď</summary>
+
+Podél tečny se barva skoro nemění, a tak se tam dá průměrovat daleko a hrana se nerozmaže. Elipsa protažená podél gradientu by hranu přecházela a každá výseč by kus hrany zahrnula, takže by žádná nebyla klidná.
+
+</details>
+
+</details>
+""")
+
+# --- 7. Hatching ------------------------------------------------------------------
+md(r"""
+## 7. Šrafování
+
+Šrafování (*hatching*) kreslí tmavá místa hustšími čarami, jako rytina nebo pero. Potřebujeme čáry, jejichž hustota sleduje světlost fotky. **Naivní pokus:** jedna sada rovnoběžných čar, nakreslená všude, kde je světlost pod 0.5. Vyjdou dvě úrovně, čáry nebo papír, a okraj mezi nimi je ostrý. Lepší je vrstvit sady čar v různých směrech, každou od tmavšího tónu než předchozí, a čáry tam, kde se tón blíží prahu vrstvy, nechat zeslabit. Nakonec se přes šrafy nakreslí obrysy z XDoG.
+
+@img(hatch_layers.png, 1000, Jedna vrstva tahů pod prahem světlosti dává ostré skvrny, čtyři otočené vrstvy tahů dají plynulé stínování a obrysy z XDoG kresbě tvar)
+
+Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `Anisotropic` čte `Flow` v sekci 6: řádek `image strokes: readonly`, `strokes=hatch_strokes` na prvním řádku buňky a `halo=0`. Třetí vstup jsou čáry tuší z vrstvy `XDoG` ze sekce 2, `lines=XDoG`. Posuvník `pen` vybírá kanál, tedy texturu.
 
 Pro vrstvu $i = 0, 1, 2, 3$ kernel udělá tři věci. Tón $L$ je světlost OKLab rozmazaná Gaussem o 2 pixelech, aby inkoust neblikal se zrnem fotky. Vrstva začíná na světlosti $T_i = \text{lightest} - B\,i$, kde $B$ je pásmo tónů jedné vrstvy, a její síla roste od 0 do 1:
 
 $$s_i = \operatorname{clamp}\!\Big(\frac{T_i - L}{B},\, 0,\, 1\Big)$$
 
-Tahy vrstvy $i$ mají jet ve směru $\text{angle} + (0, 90, -45, 45)_i$ stupňů. V textuře ale mají vlastní směr, `BASE`, a tak se souřadnice pixelu otočí o rozdíl obou úhlů a vydělí `scale`. Textura $h$ je 0 v tahu a 1 na papíře a čte se mezi čtyřmi nejbližšími texely, jako lineární interpolace z lekce 3, aby otočené tahy neměly zubaté okraje. Za okrajem textury se čte znovu od začátku: `mod(c, TILE)` je zbytek po dělení, kladný i pro záporné souřadnice, které po otočení vzniknou. Inkoust vrstvy je
+Tahy vrstvy $i$ mají jet ve směru $\text{angle} + (0, 60, -60, 90)_i$ stupňů. V textuře ale mají vlastní směr, `BASE`, a tak se souřadnice pixelu otočí o rozdíl obou úhlů a vydělí `scale`. Textura $h$ je 0 v tahu a 1 na papíře a čte se mezi čtyřmi nejbližšími texely, jako lineární interpolace z lekce 3, aby otočené tahy neměly zubaté okraje. Za okrajem textury se čte znovu od začátku: `mod(c, TILE)` je zbytek po dělení, kladný i pro záporné souřadnice, které po otočení vzniknou. Inkoust vrstvy je
 
 $$\text{ink}_i = \operatorname{clamp}\!\big(\text{pressure} \cdot s_i \cdot (1 - h_i),\, 0,\, 1\big)$$
 
-Se $s_i$ inkoust přibývá. S `pressure` nad 1 dojdou do plné černé i měkké okraje tahů, takže tahy zesílí, jako při silnějším tlaku na pero. Papír propustí světlo vrstvou po vrstvě:
+Se $s_i$ inkoust přibývá. S `pressure` nad 1 dojdou do plné černé i měkké okraje tahů, takže tahy zesílí, jako při silnějším tlaku na pero. Papír propustí světlo vrstvou po vrstvě a nakonec ho ztmaví čáry z XDoG:
 
-$$\text{papír} = \prod_{i=0}^{3} (1 - \text{ink}_i)$$
+$$\text{papír} = \text{lines} \cdot \prod_{i=0}^{3} (1 - \text{ink}_i)$$
+
+Šrafy samy kreslí jen tóny a kočku by v nich oko hledalo. Tvar jí dají až obrysy.
 
 Kernel je hotový. Zkuste posuvníky, tři textury v `pen` a přepínač `under`: `Photo` vezme pod čáry polovinu barvy fotky.
 
 <details><summary>📖 Odkud je to</summary>
 
-Vrstvy s postupně tmavším prahem jsou zjednodušení myšlenky *tonal art maps* (Praun a kol., 2001). Textury tahů nakreslil Acerola (Garrett Gunnell) pro své [AcerolaFX](https://github.com/GarrettGunnell/AcerolaFX) pod licencí MIT a šrafuje s nimi také: jednu texturu otáčí ve čtyřech vrstvách a každou přimíchá od jiného prahu. Původní textury se neopakují hladce, na okraji dlaždice tahy přeruší rovná řada mezer. Ty v `imgs/5` jsou proto slepené z originálu a jeho kopie posunuté o půl dlaždice, podél řezu, který vede mezerami mezi tahy, jako při *image quilting* (Efros a Freeman, 2001). Čtvrtou, křížovou texturu jsme vynechali, protože křížení dělají vrstvy samy.
+Vrstvy s postupně tmavším prahem jsou zjednodušení myšlenky *tonal art maps* (Praun a kol., 2001). Textury tahů nakreslil Acerola (Garrett Gunnell) pro své [AcerolaFX](https://github.com/GarrettGunnell/AcerolaFX) pod licencí MIT a šrafuje s nimi také: jednu texturu otáčí ve čtyřech vrstvách, každou přimíchá od jiného prahu a přes ně kreslí čáry DoG. Původní textury se neopakují hladce, na okraji dlaždice tahy přeruší rovná řada mezer. Ty v `imgs/5` jsou proto slepené z originálu a jeho kopie posunuté o půl dlaždice, podél řezu, který vede mezerami mezi tahy, jako při *image quilting* (Efros a Freeman, 2001). Čtvrtou, křížovou texturu jsme vynechali, protože křížení dělají vrstvy samy.
 </details>
 """)
 
 code(HATCH)
 
 md(r"""
-<details><summary>❓ Otázka: proč jsou čtyři směry zrovna 0, 90, −45 a 45 stupňů od prvního?</summary>
+<details><summary>❓ Otázka: proč jsou čtyři směry zrovna 0, 60, −60 a 90 stupňů od prvního?</summary>
 
 <details><summary>🔑 Odpověď</summary>
 
-První dvě vrstvy jsou na sebe kolmé a dají čtvercovou síť, další dvě jsou o 45 stupňů otočené a přidají do ní úhlopříčky, takže nejtmavší místa se zaplní. Úhly jsou věc vkusu, zkuste v kernelu jiné hodnoty `TURN`.
+Druhá vrstva kříží první pod úhlem 60 stupňů, takže se tahy protínají v kosočtvercích jako na rytině a ne ve čtvercové síti, která vypadá strojově. Třetí, otočená na druhou stranu, je rozdělí na trojúhelníky a čtvrtá pod 90 stupni zaplní nejtmavší místa. Úhly jsou věc vkusu, zkuste v kernelu jiné hodnoty `TURN`.
 
 </details>
 
 </details>
 """)
 
-# --- 6. Halftone ------------------------------------------------------------------
+# --- 8. Halftone ------------------------------------------------------------------
 md(r"""
-## 6. Rastr: půltóny jako v novinách
+## 8. Rastr: půltóny jako v novinách
 
 Tiskárna nemá šedé barvy, jen černou na bílém papíře. Tmavší místa tedy dostanou větší tečky na pravidelné mřížce a oko je z dálky smíchá do šedi. Tomu se říká **rastr** (*halftone*, česky také půltónový tisk). Barevný tisk má čtyři barvy, azurovou, purpurovou, žlutou a černou (*CMYK*), každou s vlastním rastrem. **Naivní pokus:** všechny čtyři mřížky stejně, bez natočení. Tečky se pak kreslí přes sebe a drobné posuny mezi nimi dají vzory, které se mění po celém obrázku (*moiré*). Tisk to řeší natočením každé mřížky o jiný úhel, tradičně 15, 75, 0 a 45 stupňů.
 
@@ -1339,26 +1587,10 @@ $$\text{dot} = \operatorname{clamp}(r - d + 0.5,\, 0,\, 1) \cdot \min(2r,\, 1)$$
 
 Poslední činitel řeší tečku s nulovým pokrytím: bez něj by se v jejím středu kreslil poloviční pixel a prázdné barvy by zašpinily obrázek.
 
-Zbytek kernelu je hotový. Pokrytí čte `coverage_of` ze světla kolem středu buňky (`around` rozmaže na čtvrt buňky, aby celá tečka dostala jednu barvu), `ink` otočí souřadnice mřížky a najde buňku a `pixel` složí čtyři barvy. Chybí jedno: tečka.
-
-### 🎯 Úkol 4: tečka rastru
-
-Doplňte `screen_dot(offset, coverage)`. `offset` je poloha pixelu v buňce od jejího středu, každá souřadnice v rozmezí od −0.5 do 0.5, v jednotkách buňky. Vraťte 1 uvnitř tečky a 0 mimo, s měkkým okrajem podle vzorců výše.
-
-<details><summary>💡 Nápověda</summary>
-
-1. `float r = sqrt(coverage / 3.14159265) * cell` je poloměr v pixelech.
-2. Vzdálenost je `length(offset) * cell`.
-3. `clamp(r - d + 0.5, 0.0, 1.0)` je okraj. Pokrytí 0 ošetřete činitelem `min(2.0 * r, 1.0)`.
-</details>
-
-<details><summary>🔑 Řešení</summary>
-
-""" + answer(SOLUTION_SCREEN_DOT) + r"""
-</details>
+Kernel je hotový. Pokrytí čte `coverage_of` ze světla kolem středu buňky (`around` rozmaže na čtvrt buňky, aby celá tečka dostala jednu barvu), `ink` otočí souřadnice mřížky a najde buňku, `screen_dot` nakreslí tečku podle vzorců výše a `pixel` složí čtyři barvy.
 """)
 
-code(HALFTONE, solve=[(SCREEN_DOT_STUB, SOLUTION_SCREEN_DOT)])
+code(HALFTONE)
 
 md(r"""
 Zkuste `cell` 4 a 20 a přepněte `inks` na `Black only`. Je to jedna mřížka pod 45 stupni jako u novin.
@@ -1374,36 +1606,13 @@ Jeden pixel uprostřed buňky by byl šum fotky, a každá tečka by dostala jin
 </details>
 """)
 
-# --- 7. Flow ----------------------------------------------------------------------
+# --- 9. Flow lines ----------------------------------------------------------------
 md(r"""
-## 7. Čáry podél hran (nepovinné)
+## 9. Čáry podél hran (nepovinné)
 
-XDoG z druhé sekce rozmazává do všech směrů, a tak kolem hran zůstávají přerušované kousky. Kdyby se čáry vedly **podél** hran, spojily by se do plynulých tahů štětce. Tomu se říká DoG řízené tokem (*flow-based DoG*, Kang, Lee a Chui, 2007, v Acerolově repozitáři také). Potřebujeme pro každý pixel vědět, kam hrana směřuje: **tečnu hran** (*edge tangent flow*).
+XDoG z druhé sekce rozmazává do všech směrů, a tak kolem hran zůstávají přerušované kousky. Kdyby se čáry vedly **podél** hran, spojily by se do plynulých tahů štětce. Tomu se říká DoG řízené tokem (*flow-based DoG*, Kang, Lee a Chui, 2007, v Acerolově repozitáři také). Tečnu hran už máme ve vrstvě `Flow` ze sekce 6.
 
-Směr hrany je kolmý na gradient, který už umíme ze Sobela z lekce 3. Přímo ho ale průměrovat nejde: gradient míří na jednu stranu hrany a na druhé na opačnou, takže by se zrušily. Průměruje se proto jeho čtverec, **strukturní tenzor** (*structure tensor*), který na znaménku nezávisí.
-
-<details><summary>📖 Strukturní tenzor</summary>
-
-Ze Sobelova gradientu $g = (g_x, g_y)$ se v každém pixelu spočítá matice a Gaussem se zprůměruje v okolí o $\sigma$ pixelech:
-
-$$J = G_\sigma * \begin{pmatrix} g_x^2 & g_x g_y \\ g_x g_y & g_y^2 \end{pmatrix}$$
-
-Směr, ve kterém se světlost mění nejvíc, má úhel
-
-$$\theta = \tfrac{1}{2}\, \operatorname{atan2}\!\big(2 J_{xy},\ J_{xx} - J_{yy}\big)$$
-
-a tečna je k němu kolmá, $t = (-\sin\theta,\ \cos\theta)$. Jak jasný směr je, říká $\sqrt{(J_{xx} - J_{yy})^2 + 4 J_{xy}^2} \,/\, (J_{xx} + J_{yy})$: 1 na rovné hraně a 0 tam, kde se obraz mění stejně do všech stran.
-</details>
-
-@img(flow_field.png, 760, Úsečky tečny hran na výřezu oka kočky, oranžové tam, kde je směr jasný, modré tam, kde ne)
-
-Kernel `Flow` zapíše tečnu do červené a zelené složky (z $-1$ až $1$ převedenou na 0 až 1) a jasnost směru do modré.
-""")
-
-code(FLOW)
-
-md(r"""
-Teď dvě rozmazání, jen **napříč** tahu: kernel `Across` vezme čáru kolmou k toku a rozmaže jen po ní. Pak kernel `FDoG` ta dvě rozmazání **zprůměruje podél** toku, krok po kroku oběma směry, a z výsledku udělá XDoG ze sekce 2. Oba kernely jsou celé a kód mají sbalený.
+Kernel `Across` vezme čáru kolmou k toku a obě rozmazání udělá jen po ní, **napříč** tahu. Pak kernel `FDoG` ta dvě rozmazání **zprůměruje podél** toku, krok po kroku oběma směry, a z výsledku udělá XDoG ze sekce 2. Oba kernely jsou celé a kód mají sbalený.
 """)
 
 code(ACROSS, hidden=True)
@@ -1424,9 +1633,9 @@ Napříč tahu je třeba najít hranu, a tak se obraz rozmazává jen tam. Podé
 </details>
 """)
 
-# --- 8. Sketch --------------------------------------------------------------------
+# --- 10. Sketch --------------------------------------------------------------------
 md(r"""
-## 8. Skica tužkou (nepovinné)
+## 10. Skica tužkou (nepovinné)
 
 Poslední styl je trik z Photoshopu, **color dodge** s rozmazanou kopií. Světlost se vydělí vlastním rozmazáním: na ploché ploše je podíl 1 (bílá), na tmavé straně hrany pod 1:
 
@@ -1437,9 +1646,9 @@ Kernel je hotový. Zkuste `sigma`, velikost detailu, který se kreslí, a `gain`
 
 code(SKETCH)
 
-# --- 9. NumPy and Krita -----------------------------------------------------------
+# --- 11. NumPy and Krita -----------------------------------------------------------
 md(r"""
-## 9. Do Krity
+## 11. Do Krity
 
 Krita pouští filtry v NumPy, takže čtyři styly jsou níže přepsané do NumPy. Spusťte obě buňky. První obsahuje konstanty, texturu tahů ze souboru `imgs/5/hatch_strokes.npz`, převody barev z úvodní lekce a rozmazání `blur` z lekce 3, druhá styly `xdog`, `toon`, `hatch`, `halftone` a `apply`.
 """)
@@ -1471,7 +1680,7 @@ Kernel počítá jeden pixel, NumPy celé pole najednou. Tím se liší hlavně 
 | `match inks:` a `match under:` | `if inks == "Black only"` a `on_photo` jako zaškrtávací políčko |
 | `tanh(x)`, `length(v)` | `np.tanh(x)`, `np.hypot(x, y)` |
 
-Čáry podél hran a skica v NumPy nejsou: tok potřebuje pro každý pixel sledovat dráhu přes obraz, a to je v NumPy pomalé.
+Kuwaharovy filtry, čáry podél hran a skica v NumPy nejsou. Zobecněná Kuwahara čte pro každý pixel přes sto sousedů do osmi výsečí a tok sleduje pro každý pixel dráhu přes obraz, a to je v NumPy pomalé.
 
 </details>
 
@@ -1490,17 +1699,18 @@ md(r"""
 ## Shrnutí
 
 - Rozdíl dvou Gaussových rozmazání je pásmová propust: nechá detaily mezi dvěma velikostmi. XDoG ho zesílí a pošle přes měkký práh, výsledek jsou čáry tuší.
-- Kreslený vzhled je posterizovaná světlost krát čáry, Kuwahara vyhladí plochy a nechá hrany.
-- Šrafování vrství ručně kreslenou texturu tahů otočenou do různých směrů, každá vrstva se zapíná od tmavšího tónu.
+- Kreslený vzhled je posterizovaná světlost krát čáry.
+- Kuwahara vyhladí plochy a nechá hrany. Zobecněná verze skládá osm měkkých výsečí kruhu podle toho, jak jsou klidné, a anizotropní protáhne kruh v elipsu podél tečny hran ze strukturního tenzoru.
+- Šrafování vrství ručně kreslenou texturu tahů otočenou do různých směrů, každá vrstva se zapíná od tmavšího tónu, a přes šrafy kreslí obrysy z XDoG.
 - Rastr kreslí tečku s plochou podle pokrytí, každá barva CMYK na mřížce jiného úhlu, aby nevzniklo moiré.
-- Tok hran ze strukturního tenzoru dovolí vést čáry podél hran.
+- Tok hran dovolí vést podél hran i čáry.
 
 <details><summary>📖 Co jsme vynechali</summary>
 
 - **Cannyho detektor hran** a hystereze: pracují po krocích přes celý obrázek.
 - **Znaky ASCII** místo teček. Potřebují obrázek s písmeny jako druhý vstup, a to teď umíte.
 - **Paleta.** Místo posterizace světlosti se barvy dají zaokrouhlit na paletu několika barev, vybranou ručně nebo shlukováním (k-means).
-- **Anizotropní Kuwahara** s tokem hran místo čtverců.
+- **Vícestupňová Kuwahara** (Kyprianidis, 2011), která filtruje i zmenšený obrázek a velké plochy tak hladí víc.
 - **Tok a skica v NumPy**, tedy v Kritě.
 
 </details>
@@ -1517,7 +1727,7 @@ md(r"""
 <details><summary>📖 Nápady na semestrální práci</summary>
 
 - Plugin „komiks“: kreslený vzhled s půltónovými stíny, barevnými obrysy a volbou palety.
-- Anizotropní Kuwaharův filtr s polem směrů ze strukturního tenzoru, jako malířský filtr.
+- Malířský filtr do Krity: anizotropní Kuwahara v NumPy, s délkou tahu podle velikosti obrázku.
 - Generátor omalovánek: čáry XDoG, uzavřené plochy a jejich čísla podle barvy.
 
 </details>

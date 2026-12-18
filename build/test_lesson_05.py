@@ -169,8 +169,59 @@ def test_kuwahara_measures_calm_in_oklab_lightness():
     assert "0.7152" not in nb.KUWAHARA + nb.SOLUTION_QUADRANT
 
 
+
+def test_the_sector_kernels_share_their_constants():
+    """Generalized and Anisotropic carry the sectors of the NumPy mirror the pictures are drawn with."""
+    for kernel in (nb.GENERALIZED, nb.ANISOTROPIC):
+        assert f"const float ZETA = {nb.ZETA}" in kernel and f"const float ETA = {nb.ETA:.4f}" in kernel
+        assert f"const float HARDNESS = {nb.HARDNESS}" in kernel
+        assert f"uniform int radius: hint_range(2, 8) = {nb.GEN_RADIUS}" in kernel
+        assert f"uniform float sharpness: hint_range(1, 16) = {nb.SHARPNESS}" in kernel
+        axes = re.search(r"^const vec2 AXIS\[8\] = vec2\[8\]\((.*)\)$", kernel, re.M)[1]
+        pairs = np.array(re.findall(r"vec2\(([-\d.]+), ([-\d.]+)\)", axes), float)
+        assert pairs.shape == (8, 2) and np.allclose(pairs, diagrams.AXES, atol=1e-4)
+    assert f"uniform float stretch: hint_range(0, 2) = {nb.STRETCH}" in nb.ANISOTROPIC
+    assert "stretch" not in nb.GENERALIZED and "flow" not in nb.GENERALIZED
+    assert "float a = float(radius) * (1.0 + stretch * f.z)" in nb.SOLUTION_ELLIPSE
+    assert "return vec2(dot(d, t) / a, dot(d, n) / b)" in nb.SOLUTION_ELLIPSE
+    assert "return d / float(radius)" in nb.ELLIPSE_STUB
+
+
+def test_a_sector_ends_three_sixteenths_of_pi_from_its_axis():
+    """eta ends a sector's weight on the rim 3 pi / 16 from its axis, zeta gives the centre to every
+    sector, and every point of the disc belongs to some sector."""
+    for angle, inside in ((nb.GAMMA - 0.01, True), (nb.GAMMA + 0.01, False)):
+        w = diagrams.sector_weights(np.array([np.cos(angle), np.sin(angle)]))
+        assert (w[0] > 0) == inside
+    centre = diagrams.sector_weights(np.zeros(2))
+    assert np.allclose(centre, centre[0]) and centre[0] > 0
+    y, x = np.mgrid[-1:1:101j, -1:1:101j]
+    w = diagrams.sector_weights(np.dstack([x, y]))
+    assert (w.sum(axis=0)[x * x + y * y <= 1] > 0).all()
+
+
+def test_generalized_kuwahara_keeps_an_edge_and_calms_the_grain():
+    rng = np.random.default_rng(1)
+    img = np.ones((40, 40, 4), np.float32)
+    img[:, :20, :3], img[:, 20:, :3] = 0.25, 0.75
+    img[..., :3] += rng.normal(0, 0.02, (40, 40, 1)).astype(np.float32)
+    out = diagrams.sectors_kuwahara(img, 4)
+    assert abs(out[:, 3:17].mean() - 0.25) < 0.02 and abs(out[:, 23:37].mean() - 0.75) < 0.02
+    assert out[:, 19].mean() < 0.35 and out[:, 20].mean() > 0.65, "the edge stays sharp"
+    assert out[:, 4:16].std() < 0.5 * img[:, 4:16, :3].std(), "the grain is calmer"
+
+
+def test_the_anisotropic_kuwahara_on_no_flow_is_the_generalized(photo):
+    """With the tangent along x and no clear direction the ellipse is the generalized filter's disc."""
+    piece = photo[100:150, 300:370]
+    h, w = piece.shape[:2]
+    flat = (np.dstack([np.ones((h, w)), np.zeros((h, w))]), np.zeros((h, w)))
+    assert np.allclose(diagrams.sectors_kuwahara(piece, 3, flow=flat), diagrams.sectors_kuwahara(piece, 3), atol=1e-5)
+    t, clear = diagrams.flow_of(diagrams.lightness(photo))
+    assert np.allclose(np.hypot(t[..., 0], t[..., 1]), 1) and 0 <= clear.min() and clear.max() <= 1 + 1e-6
+
 def test_four_kernel_tasks_have_stubs_and_solutions():
-    """DoG, XDoG, Kuwahara's quadrant and the screen dot: each student cell holds its stub, the solved copy its solution."""
+    """DoG, XDoG, Kuwahara's quadrant and the anisotropic ellipse: each student cell holds its stub, the solved copy its solution."""
     tasks = [c for c in nb.cells if c.get("solution")]
     assert len(tasks) == 4
     for cell in tasks:

@@ -13,7 +13,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
+from matplotlib.patches import Circle, Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
@@ -230,6 +230,171 @@ def kuwahara(img):
     save(fig, "kuwahara.png")
 
 
+AXES = np.array([[np.cos(k * np.pi / 4), np.sin(k * np.pi / 4)] for k in range(8)])   # the sectors' axes, as AXIS in the kernels
+NORMALS = np.stack([-AXES[:, 1], AXES[:, 0]], axis=1)
+
+
+def sector_weights(v):
+    """The eight sectors' weights at the points v, (..., 2) in the unit disc, as the kernels' loop gives
+    them: the parabola of each sector squared, shared out among the eight and fading to the rim, (8, ...)."""
+    along, across = v @ AXES.T, v @ NORMALS.T
+    w = np.maximum(along + nb.ZETA - nb.ETA * across ** 2, 0) ** 2
+    w = w / np.maximum(w.sum(axis=-1, keepdims=True), 1e-12) * np.exp(-(v ** 2).sum(axis=-1, keepdims=True))
+    return np.moveaxis(w, -1, 0)
+
+
+def flow_of(L):
+    """The layer Flow as its kernel writes it: the tangent, (h, w, 2), and how clear it is, (h, w)."""
+    gx, gy = sobel(L)
+    jxx, jyy, jxy = (blur(a[..., None], nb.FLOW_SIGMA)[..., 0] for a in (gx * gx, gy * gy, gx * gy))
+    angle = 0.5 * np.arctan2(2 * jxy, jxx - jyy)
+    clear = np.hypot(jxx - jyy, 2 * jxy) / np.maximum(jxx + jyy, 1e-9)
+    return np.dstack([-np.sin(angle), np.cos(angle)]), clear
+
+
+def sectors_kuwahara(img, r, q=nb.SHARPNESS, flow=None, stretch=nb.STRETCH):
+    """The kernel Generalized, or with flow the kernel Anisotropic and its solved to_disc, in NumPy."""
+    lin = srgb_to_linear(img[..., :3])
+    lum = lightness(img)
+    h, w = lum.shape
+    reach = r if flow is None else int(np.ceil(r * (1 + stretch)))
+    P = np.pad(lin, ((reach, reach), (reach, reach), (0, 0)), mode="edge")
+    Q = np.pad(lum, reach, mode="edge")
+    m, s1, s2, total = np.zeros((8, h, w, 3)), np.zeros((8, h, w)), np.zeros((8, h, w)), np.zeros((8, h, w))
+    if flow is not None:
+        t, clear = flow
+        n = np.dstack([-t[..., 1], t[..., 0]])
+        a, b = r * (1 + stretch * clear), r / (1 + stretch * clear)
+    for dy in range(-reach, reach + 1):
+        for dx in range(-reach, reach + 1):
+            if flow is None:
+                v = np.array([dx, dy]) / r
+                if v @ v > 1:
+                    continue
+                wk = sector_weights(v)[:, None, None]
+            else:
+                v = np.dstack([(dx * t[..., 0] + dy * t[..., 1]) / a, (dx * n[..., 0] + dy * n[..., 1]) / b])
+                inside = (v ** 2).sum(axis=-1) <= 1
+                if not inside.any():
+                    continue
+                wk = sector_weights(v) * inside
+            c = P[reach + dy:reach + dy + h, reach + dx:reach + dx + w]
+            l = Q[reach + dy:reach + dy + h, reach + dx:reach + dx + w]
+            m += wk[..., None] * c
+            s1 += wk * l
+            s2 += wk * l * l
+            total += wk * np.ones((h, w))
+    mean = s1 / total
+    say = 1 / (1 + (nb.HARDNESS * np.maximum(s2 / total - mean ** 2, 0)) ** (q / 2))
+    out = (say[..., None] * m / total[..., None]).sum(axis=0) / say.sum(axis=0)[..., None]
+    return linear_to_srgb(out)
+
+
+def kuwahara_sectors():
+    """The four squares of the classic filter, one soft sector's weight, and all eight sectors in their disc."""
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.9), gridspec_kw={"wspace": 0.1})
+    ax = axes[0]
+    r = 4
+    for sx, sy, colour in ((-1, -1, BLUE), (1, -1, ORANGE), (-1, 1, GREY), (1, 1, "#54A24B")):
+        x0, y0 = min(0, sx * r), min(0, sy * r)
+        ax.add_patch(Rectangle((x0 - 0.5, y0 - 0.5), r + 1, r + 1, fc=colour, ec=colour, alpha=0.28, lw=2))
+    for i in range(-r, r + 1):
+        for j in range(-r, r + 1):
+            ax.add_patch(Rectangle((i - 0.5, j - 0.5), 1, 1, fill=False, ec="#BBBBBB", lw=0.5))
+    ax.add_patch(Rectangle((-0.5, -0.5), 1, 1, fc="red", ec="red"))
+    ax.set_xlim(-r - 0.8, r + 0.8)
+    ax.set_ylim(r + 0.8, -r - 0.8)
+    ax.set_aspect("equal")
+    ax.set_title("Kuwahara: čtyři čtverce, ostré hranice", fontsize=11)
+    bare(ax)
+    n = 321
+    y, x = np.mgrid[-1:1:n * 1j, -1:1:n * 1j]
+    inside = x * x + y * y <= 1
+    w = sector_weights(np.dstack([x, y])) * inside
+    ax = axes[1]
+    ax.imshow(np.where(inside, w[0] / w[0].max(), np.nan), cmap="Oranges", vmin=0, vmax=1, extent=(-1, 1, 1, -1))
+    ax.add_patch(Circle((0, 0), 1, fill=False, ec=GREY, lw=1))
+    ax.annotate("", xy=(0.95, 0), xytext=(0, 0), arrowprops=dict(arrowstyle="->", color="black", lw=1.4))
+    for side in (1, -1):
+        g = side * 3 * np.pi / 16
+        ax.plot([0, np.cos(g)], [0, np.sin(g)], color=GREY, lw=1, ls="--")
+    ax.text(0.5, -0.08, "osa $a_0$", fontsize=10, ha="center", va="bottom")
+    ax.text(0.18, 0.72, "konec váhy 33.75° od osy", fontsize=9, color=GREY, ha="left")
+    ax.set_title("váha výseče 0, měkké okraje", fontsize=11)
+    bare(ax)
+    ax = axes[2]
+    colours = np.array([matplotlib.colors.to_rgb(c) for c in plt.get_cmap("tab10").colors[:8]])
+    share = w / np.maximum(w.sum(axis=0), 1e-12)
+    picture = np.einsum("kyx,kc->yxc", share, colours)
+    fade = w.sum(axis=0) / w.sum(axis=0).max()
+    picture = 1 - (1 - picture) * fade[..., None] ** 0.5
+    picture[~inside] = 1
+    ax.imshow(picture, extent=(-1, 1, 1, -1))
+    for k in range(8):
+        ax.annotate("", xy=tuple(0.9 * AXES[k]), xytext=(0, 0), arrowprops=dict(arrowstyle="->", color="black", lw=0.8))
+    ax.add_patch(Circle((0, 0), 1, fill=False, ec=GREY, lw=1))
+    ax.set_title("osm výsečí, sousední se překrývají", fontsize=11)
+    bare(ax)
+    save(fig, "kuwahara_sectors.png")
+
+
+def kuwahara_say():
+    """A sector's say in the mix against its variance, for several sharpnesses q."""
+    var = np.linspace(0, 0.004, 400)
+    fig, ax = plt.subplots(figsize=(8, 4))
+    for q, colour in zip((1, 2, 4, 8, 16), ("#9ECAE9", "#6BAED6", BLUE, ORANGE, "#B5531A")):
+        ax.plot(var, 1 / (1 + (nb.HARDNESS * var) ** (q / 2)), color=colour, lw=2.2 if q == nb.SHARPNESS else 1.5,
+                label=f"q = {q}" + (", výchozí" if q == nb.SHARPNESS else ""))
+    ax.axvline(1 / nb.HARDNESS, color=GREY, lw=0.8, ls="--")
+    ax.text(1 / nb.HARDNESS + 0.00005, 0.92, "$h\\,\\sigma^2 = 1$: hlas 0.5", fontsize=9, color=GREY)
+    ax.set_xlabel("rozptyl světlosti ve výseči $\\sigma_k^2$")
+    ax.set_ylabel("hlas výseče $\\alpha_k$")
+    ax.set_xlim(0, 0.004)
+    ax.set_ylim(0, 1.05)
+    ax.legend(frameon=False, fontsize=9)
+    plain(ax)
+    save(fig, "kuwahara_say.png")
+
+
+def kuwahara_ellipses(L):
+    """The anisotropic filter's ellipses over the cat's eye: long along the fur and the eye's rim."""
+    t, clear = flow_of(L)
+    crop = (slice(150, 330), slice(250, 520))
+    r, s = nb.GEN_RADIUS, nb.STRETCH
+    fig, ax = plt.subplots(figsize=(11, 7.4))
+    ax.imshow(L[crop], cmap="gray", vmin=0, vmax=1, alpha=0.6)
+    for y in range(10, 180, 20):
+        for x in range(10, 270, 20):
+            c = clear[crop][y, x]
+            tx, ty = t[crop][y, x]
+            ax.add_patch(Ellipse((x, y), 2 * r * (1 + s * c), 2 * r / (1 + s * c), angle=np.degrees(np.arctan2(ty, tx)),
+                                 fill=False, ec=ORANGE if c > 0.5 else BLUE, lw=1.6))
+    ax.set_xlim(0, 270)
+    ax.set_ylim(180, 0)
+    bare(ax)
+    save(fig, "kuwahara_ellipses.png")
+
+
+def kuwahara_compare(img, L):
+    """A crop of the eye through the classic, the generalized and the anisotropic filter."""
+    crop = (slice(80, 380), slice(180, 620))
+    margin = 2 * nb.GEN_RADIUS + 2
+    big = (slice(crop[0].start - margin, crop[0].stop + margin), slice(crop[1].start - margin, crop[1].stop + margin))
+    piece = img[big]
+    t, clear = flow_of(L)
+    inner = (slice(margin, -margin), slice(margin, -margin))
+    panels = [("fotka", img[crop][..., :3]),
+              (f"Kuwahara, poloměr {nb.RADIUS}", kuwahara_numpy(piece, nb.RADIUS)[inner]),
+              (f"Generalized, poloměr {nb.GEN_RADIUS}", sectors_kuwahara(piece, nb.GEN_RADIUS)[inner]),
+              (f"anizotropní, poloměr {nb.GEN_RADIUS}", sectors_kuwahara(piece, nb.GEN_RADIUS, flow=(t[big], clear[big]))[inner])]
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9.2), gridspec_kw={"wspace": 0.03, "hspace": 0.1})
+    for ax, (title, picture) in zip(axes.ravel(), panels):
+        ax.imshow(np.clip(picture, 0, 1))
+        ax.set_title(title, fontsize=12)
+        bare(ax)
+    save(fig, "kuwahara_compare.png")
+
+
 def idea(name, panels, crop=None):
     """One row of (title, picture) panels, a grey picture in 0..1 or a colour one."""
     fig, axes = plt.subplots(1, len(panels), figsize=(4.6 * len(panels), 3.3), gridspec_kw={"wspace": 0.04})
@@ -277,8 +442,9 @@ def hatch_layers(L):
         s = np.clip((nb.LIGHTEST - nb.BAND * i - tone) / nb.BAND, 0, 1)
         paper = paper * (1 - layer_ink(x, y, pen, scale, angle + turn, nb.PRESSURE * s))
         panels.append((f"{i + 1}. vrstva přidána, {angle + turn:g}°" if i else f"1. vrstva, {angle:g}°", paper))
-    fig, axes = plt.subplots(1, 5, figsize=(17, 3.6), gridspec_kw={"wspace": 0.03})
-    for ax, (title, picture) in zip(axes, panels):
+    panels.append(("a obrysy z XDoG navrch", paper * xdog(L, *DEFAULT)))
+    fig, axes = plt.subplots(2, 3, figsize=(13.5, 7.0), gridspec_kw={"wspace": 0.03, "hspace": 0.14})
+    for ax, (title, picture) in zip(axes.ravel(), panels):
         ax.imshow(np.clip(picture[crop], 0, 1), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
         ax.set_title(title, fontsize=11)
         bare(ax)
@@ -312,12 +478,8 @@ def halftone_inks(img):
 
 def flow_field(L):
     """Ticks along the edge tangent flow over a crop: the structure tensor of the Sobel gradient, averaged by a Gaussian."""
-    gx, gy = sobel(L)
-    sigma = nb.FLOW_SIGMA
-    jxx, jyy, jxy = (blur(a[..., None], sigma)[..., 0] for a in (gx * gx, gy * gy, gx * gy))
-    angle = 0.5 * np.arctan2(2 * jxy, jxx - jyy)
-    tx, ty = -np.sin(angle), np.cos(angle)
-    clear = np.hypot(jxx - jyy, 2 * jxy) / np.maximum(jxx + jyy, 1e-9)
+    t, clear = flow_of(L)
+    tx, ty = t[..., 0], t[..., 1]
     crop = (slice(150, 330), slice(250, 520))
     fig, ax = plt.subplots(figsize=(11, 7.4))
     ax.imshow(L[crop], cmap="gray", vmin=0, vmax=1, alpha=0.55)
@@ -380,6 +542,10 @@ def main():
     xdog_params(L)
     toon_steps(img, L)
     kuwahara(img)
+    kuwahara_sectors()
+    kuwahara_say()
+    kuwahara_ellipses(L)
+    kuwahara_compare(img, L)
     ideas(img, L)
     hatch_layers(L)
     halftone_inks(img)
