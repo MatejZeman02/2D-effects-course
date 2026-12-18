@@ -96,31 +96,43 @@ def dog_profile():
 
 
 def dog_spectrum():
-    """How much of each frequency the two blurs let through, and their difference, a band pass."""
-    f = np.linspace(0, 0.5, 600)
-    s, k = nb.SIGMA, nb.K
-    h1 = np.exp(-2 * np.pi ** 2 * s ** 2 * f ** 2)
-    h2 = np.exp(-2 * np.pi ** 2 * (k * s) ** 2 * f ** 2)
-    a = 2 * np.pi ** 2 * s ** 2
-    peak = np.sqrt(np.log(k ** 2) / (a * (k ** 2 - 1)))   # where the derivative of the difference is zero
-    fig, ax = plt.subplots(figsize=(8, 4.4))
-    ax.plot(f, h1, color=BLUE, lw=2, label=f"$G_\\sigma$, $\\sigma = {s:g}$")
-    ax.plot(f, h2, color=GREY, lw=2, label=f"$G_{{k\\sigma}}$, $k\\sigma = {k * s:g}$")
-    ax.plot(f, h1 - h2, color=ORANGE, lw=2.6, label="$G_\\sigma - G_{k\\sigma}$")
-    ax.fill_between(f, 0, h1 - h2, color=ORANGE, alpha=0.12, lw=0)
-    top = np.exp(-a * peak ** 2) - np.exp(-a * k ** 2 * peak ** 2)
-    ax.plot([peak, peak], [0, top], color=ORANGE, lw=1, ls="--")
-    ax.annotate(f"nejvíc projde vlna s periodou\nasi {1 / peak:.0f} pixelů", xy=(peak, top), xytext=(peak + 0.05, top + 0.25),
-                fontsize=10, color=GREY, arrowprops={"arrowstyle": "-", "color": "#bbbbbb"})
-    ax.text(0.004, 0.36, "velké tvary:\nobě propustí,\nrozdíl je nula", fontsize=9, color="#999999", va="bottom")
-    ax.text(0.497, 0.05, "jemný šum: obě utlumí", fontsize=9, color="#999999", ha="right", va="bottom")
-    ax.set_xlim(0, 0.5)
-    ax.set_ylim(0, 1.05)
-    ax.set_xlabel("frekvence (periody na pixel)", fontsize=11)
-    ax.set_ylabel("propustnost", fontsize=11)
-    ax.set_title("ve spektru: dvě dolní propusti a jejich rozdíl, pásmová propust", fontsize=12)
-    ax.legend(frameon=False, fontsize=10, loc="upper right")
-    plain(ax)
+    """A schematic spectrum drawn as an equaliser's bars, what each blur keeps of every bar,
+    and what their difference keeps, a band in the middle."""
+    rng = np.random.default_rng(3)
+    bars = 40
+    f = (np.arange(bars) + 0.5) / bars                     # frequency from 0 to 1, no units on purpose
+    spectrum = (0.12 + 0.88 / (1 + 5 * f)) * rng.uniform(0.72, 1.12, bars)
+    wide, narrow = 0.26, 0.26 / nb.K                       # the wider blur is the narrower low pass
+    h1 = np.exp(-f ** 2 / (2 * wide ** 2))
+    h2 = np.exp(-f ** 2 / (2 * narrow ** 2))
+    fine = np.linspace(0, 1, 400)
+    panels = [(spectrum * h1, BLUE, "rozmazání $G_\\sigma$ nechá", [(np.exp(-fine ** 2 / (2 * wide ** 2)), BLUE)]),
+              (spectrum * h2, GREY, "rozmazání $G_{k\\sigma}$ nechá", [(np.exp(-fine ** 2 / (2 * narrow ** 2)), GREY)]),
+              (spectrum * (h1 - h2), ORANGE, "rozdíl nechá jen pásmo",
+               [(np.exp(-fine ** 2 / (2 * wide ** 2)) - np.exp(-fine ** 2 / (2 * narrow ** 2)), ORANGE)])]
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.9), sharey=True, gridspec_kw={"wspace": 0.32})
+    width = 0.72 / bars
+    for ax, (kept, colour, title, curves) in zip(axes, panels):
+        ax.bar(f, spectrum, width=width, color="#e4e4e4", lw=0)
+        ax.bar(f, kept, width=width, color=colour, lw=0)
+        for curve, c in curves:
+            ax.plot(fine, curve * 1.08, color=c, lw=1.6, ls="--")
+        ax.set_title(title, fontsize=12)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1.15)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlabel("frekvence  →", fontsize=11)
+        plain(ax)
+    axes[0].set_ylabel("amplituda", fontsize=11)
+    axes[0].text(0.5, 0.86, "dolní propust", color=BLUE, fontsize=10)
+    axes[1].text(0.3, 0.62, "dolní propust,\nužší", color=GREY, fontsize=10)
+    axes[2].text(0.01, 1.08, "velké tvary:\nnechají je obě,\nodečtou se", fontsize=9, color="#999999", va="top")
+    axes[2].text(0.44, 0.42, "pásmová propust", color=ORANGE, fontsize=10)
+    axes[2].text(0.99, 0.5, "šum:\nutlumí ho obě", fontsize=9, color="#999999", ha="right", va="bottom")
+    for left, right, mark in [(axes[0], axes[1], "−"), (axes[1], axes[2], "=")]:
+        a, b = left.get_position(), right.get_position()
+        fig.text((a.x1 + b.x0) / 2, (a.y0 + a.y1) / 2, mark, fontsize=26, ha="center", va="center")
     save(fig, "dog_spectrum.png")
 
 

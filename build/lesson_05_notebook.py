@@ -1184,13 +1184,13 @@ Potřebujeme místa, kde se světlost rychle mění, a pokud možno jen ty, kter
 
 $$D = G_\sigma * L - G_{k\sigma} * L, \qquad k \approx 1.6$$
 
-Ve spektru je každé rozmazání dolní propust, Gaussova křivka $e^{-2\pi^2 \sigma^2 f^2}$ z lekce 4, a širší rozmazání padá k nule dřív. Rozdíl dvou takových křivek je skoro nula na nízkých frekvencích, které obě propustí, i na vysokých, které obě utlumí. Zbude hrb mezi nimi:
+Ve spektru je každé rozmazání dolní propust, Gaussova křivka $e^{-2\pi^2 \sigma^2 f^2}$ z lekce 4. Každou frekvenci ztlumí na svůj díl a širší rozmazání padá k nule dřív. Ve schématu je spektrum nakreslené jako sloupce ekvalizéru a barevná část sloupce je to, co rozmazání nechá. Nízké frekvence nechají obě rozmazání skoro celé, a tak se v rozdílu odečtou. Vysoké frekvence obě utlumí. Zbude pásmo mezi nimi:
 
-@img(dog_spectrum.png, 760, Propustnost dvou Gaussových rozmazání podle frekvence, obě klesají od jedné k nule, a jejich rozdíl jako hrb s vrcholem kolem 0.12 periody na pixel)
+@img(dog_spectrum.png, 900, Schéma spektra jako sloupce ekvalizéru. Dolní propust rozmazání G sigma nechá nízké a střední frekvence, užší dolní propust širšího rozmazání G k sigma jen nízké, a jejich rozdíl nechá jen pásmo uprostřed, nízké i vysoké frekvence zmizí)
 
 Takhle to vypadá na fotce kočky. Rozmazání je konvoluce a ta je ve spektru násobení, jako v lekci 4. Spektrum jádra DoG je **prstenec**: uprostřed, kde fotka nese velké tvary, je tmavé, a za prstencem také. Spektrum fotky po vynásobení přijde o jasný střed i o okraj. Každé ze spekter tu má vlastní jas, takže jejich jas neporovnávejte.
 
-Vpravo je průměrná amplituda v kruzích stejné frekvence, celé spektrum jako jedna křivka. Fotka má na nízkých frekvencích mnohem víc energie než na vysokých. Z DoG na ní proto zbude skoro rovné pásmo, širší a posunuté k nižším frekvencím než hrb propustnosti výše: detaily od několika pixelů po několik desítek, všechny skoro stejně silné.
+Vpravo je průměrná amplituda v kruzích stejné frekvence, celé spektrum jako jedna křivka. Fotka má na nízkých frekvencích mnohem víc energie než na vysokých. Z DoG na ní proto zbude skoro rovné pásmo: detaily od několika pixelů po několik desítek, všechny skoro stejně silné. Přerušovaná kružnice ve spektru jádra je frekvence, kterou DoG s výchozí $\sigma$ propustí nejvíc, vlna s periodou asi 9 pixelů. Z fotky ale nejvíc zbude o kus níž, kde má fotka víc energie.
 
 @img(dog_photo_spectrum.png, 900, Nahoře světlost kočky konvolvovaná s jádrem DoG dává obrysy, dole spektrum fotky vynásobené prstencem spektra jádra a vpravo průměrná amplituda podle frekvence, kde fotka klesá a po DoG zbude rovné pásmo zhruba od 0.02 do 0.14 periody na pixel)
 
