@@ -1,4 +1,4 @@
-"""The filter's dialog: a control for each parameter, a live preview and Apply.
+"""The filter's dialog: a control for each parameter, a live preview and Apply, which can be stopped.
 
 Written for PyQt6, which Krita 6 ships. Every enum is spelled in full and
 exec() is used rather than exec_(), so the same file runs on PyQt5 in
@@ -8,20 +8,21 @@ Krita 5.2 too.
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 
 try:
     from PyQt6.QtCore import Qt, QTimer
     from PyQt6.QtGui import QColor, QImage, QPixmap
-    from PyQt6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog,
-                                 QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
+    from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox,
+                                 QFormLayout, QGridLayout, QHBoxLayout, QLabel, QProgressBar,
                                  QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget)
 except ImportError:
     from PyQt5.QtCore import Qt, QTimer
     from PyQt5.QtGui import QColor, QImage, QPixmap
-    from PyQt5.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog,
-                                 QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
+    from PyQt5.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox,
+                                 QFormLayout, QGridLayout, QHBoxLayout, QLabel, QProgressBar,
                                  QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 from . import engine
@@ -30,6 +31,8 @@ from . import pixels
 
 PREVIEW = 420        # the longest side of the preview, in pixels
 WAIT_MS = 120        # how long the controls rest before the preview is redrawn
+WATCH_MS = 100       # how often a running Apply is looked at
+SUFFIX = {"px": " px", "px2": " px²"}
 
 
 class SliderControl(QWidget):
@@ -48,6 +51,7 @@ class SliderControl(QWidget):
             self.box.setDecimals(min(4, max(1, 1 - math.floor(math.log10(param.step)))))
         self.box.setRange(param.minimum, param.maximum)
         self.box.setSingleStep(param.step)
+        self.box.setSuffix(SUFFIX.get(param.unit, ""))
         self.box.setMinimumWidth(80)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -190,8 +194,14 @@ class FilterDialog(QDialog):
 
     def __init__(self, effect: engine.Effect, doc, node, original: np.ndarray, parent=None) -> None:
         super().__init__(parent)
-        self.effect, self.doc, self.node = effect, doc, node
-        self.sources = [pixels.downscale(original, PREVIEW), pixels.centre_crop(original, PREVIEW)]
+        self.effect, self.doc, self.node, self.original = effect, doc, node, original
+        self.job = None                      # the engine.Job of a running Apply
+        # Float layers hold linear light already, see pixels.py.
+        encoded = pixels.DEPTHS[node.colorDepth()][1] is not None
+        factor = pixels.shrink_factor(original, PREVIEW)
+        # Each view of the preview: its picture and how many times smaller it is.
+        self.views = [(pixels.downscale(original, factor, encoded), factor),
+                      (pixels.centre_crop(original, PREVIEW), 1)]
         self.setWindowTitle(effect.title)
 
         form = QFormLayout()
@@ -209,13 +219,19 @@ class FilterDialog(QDialog):
         self.picture = QLabel()
         self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.picture.setMinimumSize(PREVIEW, PREVIEW)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.message.setStyleSheet("color: #d04040; font-family: monospace;")
 
-        reset = QPushButton("Defaults")
-        reset.clicked.connect(self.reset)
+        self.reset_button = QPushButton("Defaults")
+        self.reset_button.clicked.connect(self.reset)
+        self.bar = QProgressBar()
+        self.status = QLabel()
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.clicked.connect(self.stop)
         self.apply_button = QPushButton("Apply")
         self.apply_button.setDefault(True)
         self.apply_button.clicked.connect(self.apply_to_layer)
@@ -228,12 +244,16 @@ class FilterDialog(QDialog):
         view = QVBoxLayout()
         view.addWidget(self.mode)
         view.addWidget(self.picture, 1)
+        view.addWidget(self.note)
         view.addWidget(self.message)
         body = QHBoxLayout()
         body.addLayout(side, 1)
         body.addLayout(view)
         buttons = QHBoxLayout()
-        buttons.addWidget(reset)
+        buttons.addWidget(self.reset_button)
+        buttons.addWidget(self.bar, 1)
+        buttons.addWidget(self.status)
+        buttons.addWidget(self.stop_button)
         buttons.addStretch(1)
         buttons.addWidget(self.apply_button)
         buttons.addWidget(close)
@@ -245,6 +265,10 @@ class FilterDialog(QDialog):
         self.timer.setSingleShot(True)
         self.timer.setInterval(WAIT_MS)
         self.timer.timeout.connect(self.redraw)
+        self.clock = QTimer(self)
+        self.clock.setInterval(WATCH_MS)
+        self.clock.timeout.connect(self.watch)
+        self.show_running(False)
         self.redraw()
 
     def values(self) -> dict:
@@ -259,9 +283,10 @@ class FilterDialog(QDialog):
         self.redraw()
 
     def redraw(self) -> None:
-        source = self.sources[self.mode.currentIndex()]
+        source, factor = self.views[self.mode.currentIndex()]
+        self.note.setText(self.note_for(factor))
         try:
-            result = engine.run(self.effect, source, self.values())
+            result = engine.run(self.effect, source, P.shrink(self.effect.spec, self.values(), factor))
         except engine.EffectError as error:
             self.message.setText(str(error))
             self.apply_button.setEnabled(False)
@@ -273,13 +298,65 @@ class FilterDialog(QDialog):
         image = QImage(self.shown.data, w, h, 3 * w, QImage.Format.Format_RGB888)
         self.picture.setPixmap(QPixmap.fromImage(image))
 
+    def note_for(self, factor: int) -> str:
+        """What the scaled preview does with settings in pixels, nothing for one at full size."""
+        if factor == 1:
+            return ""
+        in_pixels = [p.name for p in self.effect.spec if p.unit]
+        if in_pixels:
+            return f"{factor} times smaller, and so is {', '.join(in_pixels)} in this preview."
+        return f"{factor} times smaller, so a setting in pixels looks {factor} times stronger than in the layer."
+
     def apply_to_layer(self) -> None:
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            engine.apply_to_layer(self.doc, self.node, self.effect, self.values())
-        except (engine.EffectError, pixels.PixelError) as error:
-            self.message.setText(str(error))
+        """Starts apply() on the whole region. watch() puts the result into the layer."""
+        self.timer.stop()
+        self.message.setText("")
+        self.job = engine.Job(self.effect, self.original, self.values())
+        self.started = time.monotonic()
+        self.show_running(True)
+        self.clock.start()
+        self.job.start()
+        self.watch()
+
+    def watch(self) -> None:
+        """Moves the bar while the Job runs, and finishes the layer once it has ended."""
+        job = self.job
+        if job.is_alive():
+            self.bar.setRange(0, 0 if job.done is None else 100)      # 0 to 0 is Qt's busy bar
+            self.bar.setValue(round(100 * (job.done or 0)))
+            self.status.setText(f"{time.monotonic() - self.started:.0f} s")
             return
-        finally:
-            QApplication.restoreOverrideCursor()
-        self.accept()
+        self.end_job()
+        if job.error is None:
+            try:
+                engine.replace_layer(self.doc, self.node, self.original, job.result)
+            except pixels.PixelError as error:
+                self.message.setText(str(error))
+                return
+            self.accept()
+        else:
+            self.message.setText(str(job.error))
+
+    def stop(self) -> None:
+        self.job.stop()
+        self.end_job()
+        self.message.setText("Stopped. The layer has not changed.")
+
+    def end_job(self) -> None:
+        self.clock.stop()
+        self.job = None
+        self.show_running(False)
+
+    def show_running(self, running: bool) -> None:
+        """Swaps Apply for the bar and Stop, and holds the controls still while apply() runs."""
+        for widget in (self.bar, self.status, self.stop_button):
+            widget.setVisible(running)
+        self.apply_button.setVisible(not running)
+        for widget in (self.reset_button, self.mode, *self.controls.values()):
+            widget.setEnabled(not running)
+
+    def reject(self) -> None:
+        """Close, Escape or the window's cross: a running apply() is stopped first."""
+        if self.job is not None:
+            self.stop()
+        super().reject()

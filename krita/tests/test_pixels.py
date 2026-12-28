@@ -58,10 +58,25 @@ def test_check_result_names_the_mistake():
 
 def test_downscale_averages_blocks_under_the_limit():
     img = np.zeros((100, 60, 4), dtype=np.float32)
+    img[..., 3] = 1.0
     img[:50] = 1.0
-    small = pixels.downscale(img, 25)
+    small = pixels.downscale(img, pixels.shrink_factor(img, 25))
     assert max(small.shape[:2]) <= 25
-    assert small[0, 0, 0] == 1.0 and small[-1, 0, 0] == 0.0
+    assert small[0, 0] == pytest.approx([1, 1, 1, 1]) and small[-1, 0] == pytest.approx([0, 0, 0, 1])
+
+
+def test_downscale_mixes_light():
+    stripes = np.ones((4, 4, 4), dtype=np.float32)
+    stripes[:, ::2, :3] = 0.0
+    assert pixels.downscale(stripes, 2)[0, 0, 0] * 255 == pytest.approx(188, abs=0.5)
+    assert pixels.downscale(stripes, 2, encoded=False)[0, 0, 0] == pytest.approx(0.5)
+
+
+def test_downscale_keeps_out_the_colour_under_full_transparency():
+    img = np.zeros((2, 2, 4), dtype=np.float32)
+    img[..., 0] = 1.0                     # red everywhere, but only one pixel of the four is not hidden
+    img[0, 0] = [0.0, 0.0, 1.0, 1.0]
+    assert pixels.downscale(img, 2)[0, 0] == pytest.approx([0.0, 0.0, 1.0, 0.25], abs=1e-4)
 
 
 def test_centre_crop_and_display():

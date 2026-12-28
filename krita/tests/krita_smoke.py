@@ -147,6 +147,77 @@ def run(root):
     check("the dialog draws", dlg.grab().save(picture), picture)
     doc.close()
 
+    slow_apply(app, chart, root)
+
+
+def slow_apply(app, chart, root):
+    """A slow apply() pressed in the dialog: the window lives on, the bar moves, Stop leaves the layer alone."""
+    import time
+
+    import numpy as np
+    from pga_filter import dialog, engine, params, pixels
+    QTimer = dialog.QTimer
+
+    def slow(img, radius):
+        if img.shape[0] > dialog.PREVIEW:              # the preview is quick, the layer takes about a second
+            for i in range(50):
+                engine.progress(i / 50)
+                until = time.perf_counter() + 0.02     # pure Python, so it competes for the interpreter
+                while time.perf_counter() < until:
+                    pass
+        seen.append(radius)
+        return np.concatenate([1 - img[..., :3], img[..., 3:]], axis=-1)
+
+    fx = engine.Effect("Slow", params.parse({"radius": (32, 1, 64)}, {"radius": "px"}), slow)
+    for press_stop in (False, True):
+        seen, ticks, bar = [], [], []
+        doc = app.openDocument(chart)
+        node = doc.rootNode().childNodes()[0]
+        original = pixels.read_layer(node, *pixels.region(doc))
+        dlg = dialog.FilterDialog(fx, doc, node, original)
+        factor = dlg.views[0][1]
+        if not press_stop:
+            check("the preview shrinks a setting in pixels", factor > 1 and seen == [round(32 / factor)],
+                  f"{factor} times smaller, radius {seen}")
+            check("the dialog says so", "radius" in dlg.note.text(), dlg.note.text())
+            check("the number box shows the unit", dlg.controls["radius"].box.text() == "32 px")
+        tick = QTimer()
+        tick.setInterval(20)
+
+        def note_tick():
+            if dlg.job is not None:
+                ticks.append(time.perf_counter())
+                bar.append(dlg.bar.value())
+            if len(ticks) == 15:
+                dlg.grab().save(os.path.join(root, "krita", "tests", "running.png"))
+                if press_stop:
+                    dlg.stop_button.click()
+                    ticks.append(time.perf_counter())
+                    QTimer.singleShot(200, dlg.reject)
+
+        tick.timeout.connect(note_tick)
+        tick.start()
+        QTimer.singleShot(0, dlg.apply_button.click)
+        QTimer.singleShot(20000, dlg.reject)           # so a hung Apply cannot hang the test
+        accepted = bool(dlg.exec())
+        tick.stop()
+        doc.waitForDone()
+        top = doc.rootNode().childNodes()[-1]
+        red = pixels.read_layer(top, 200, 100, 1, 1)[0, 0]
+        if press_stop:
+            check("Stop gives the dialog back", not accepted and "Stopped" in dlg.message.text(), dlg.message.text())
+            check("Stop leaves the layer alone", np.allclose(red, [1, 0, 0, 1], atol=0.01), red.round(3))
+            time.sleep(0.1)
+            check("the stopped apply() did not finish", len(seen) == 1, seen)
+        else:
+            gap = max(np.diff(ticks))
+            check("the window stays alive while apply() runs", len(ticks) >= 10 and gap < 0.5,
+                  f"{len(ticks)} ticks, the longest wait {gap:.2f} s")
+            check("the bar follows progress()", max(bar) > 50, f"up to {max(bar)} %")
+            check("the result is in the layer", accepted and np.allclose(red, [0, 1, 1, 1], atol=0.01), red.round(3))
+            check("the layer got the full radius", seen[-1] == 32, seen)
+        doc.close()
+
 
 def _ok(fn, *args):
     try:

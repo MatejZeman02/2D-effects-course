@@ -220,6 +220,14 @@ Python's block syntax. It reads the layer "Source" and writes the layer
   | `False` | checkbox | a bool |
   | `[[0, 2], [3, 1]]` | square grid of numbers | an (n, n) `float32` array |
 
+- `UNITS = {"radius": "px", "min_area": "px2"}` beside `PARAMS` is optional. It
+  names the sliders that are a length or an area in pixels, and the plugin's
+  scaled preview then shrinks them with the picture. Suggest it whenever the
+  preview looks stronger than the layer.
+- Apply runs on a thread of its own, with a Stop button. When `effect.py` has a
+  function `progress(done)`, the plugin replaces it with one that moves its
+  bar, so a slow `apply` can call it with a number from 0 to 1. `apply` must
+  not call Krita, which is not safe from another thread.
 - The plugin's manual is `krita/pga_filter/Manual.html`. The zips to import in
   Krita are on the repository's releases page.
 

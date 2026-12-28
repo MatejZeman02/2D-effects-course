@@ -20,6 +20,14 @@ What apply() gets for each kind: a float, an int, a tuple of three or four
 floats from 0 to 1 in sRGB as the picker shows them, the chosen label, a bool,
 and an (n, n) float32 array.
 
+A second dict, UNITS, is optional and names the sliders measured in pixels:
+
+    UNITS = {"width": "px", "min_area": "px2"}   # a length and an area
+
+The dialog shows the unit beside the number. Its preview works on a smaller
+copy of the picture, so there it divides a length by the same factor, and an
+area by the factor squared, and the preview matches the full result.
+
 Nothing here imports Qt or Krita, so it runs in plain Python too.
 """
 
@@ -37,6 +45,8 @@ COLOUR = "colour"
 CHOICE = "choice"
 TOGGLE = "toggle"
 MATRIX = "matrix"
+
+UNITS = {"px": 1, "px2": 2}       # unit -> the power of the picture's scale it grows with
 
 FORMS = """The values PARAMS takes:
   (default, minimum, maximum)          slider
@@ -65,6 +75,7 @@ class Param:
     labels: list[str] = field(default_factory=list)
     alpha: bool = False
     size: int = 0
+    unit: str = ""
 
 
 def _is_number(value: Any) -> bool:
@@ -115,8 +126,8 @@ def _matrix(name: str, rows: list) -> Param:
     return Param(name, MATRIX, np.array(rows, dtype=np.float32), size=size)
 
 
-def parse(params: dict) -> list[Param]:
-    """The widgets PARAMS asks for, in its order. Raises ParamError on a bad entry."""
+def parse(params: dict, units: dict | None = None) -> list[Param]:
+    """The widgets PARAMS asks for, in its order, with their UNITS. Raises ParamError on a bad entry."""
     if not isinstance(params, dict):
         raise ParamError("PARAMS must be a dict, {\"name\": value, ...}.")
     out = []
@@ -137,9 +148,29 @@ def parse(params: dict) -> list[Param]:
             out.append(_matrix(name, value))
         else:
             raise ParamError(f"{name}: the value {value!r} cannot become a control.\n\n{FORMS}")
+    sliders = {p.name: p for p in out if p.kind in (SLIDER, WHOLE)}
+    for name, unit in (units or {}).items():
+        if name not in sliders:
+            raise ParamError(f"{name}: UNITS names a parameter that is not a slider in PARAMS.")
+        if unit not in UNITS:
+            raise ParamError(f"{name}: a unit is \"px\" for a length or \"px2\" for an area, got {unit!r}.")
+        sliders[name].unit = unit
     return out
 
 
 def defaults(spec: list[Param]) -> dict[str, Any]:
     """The keyword arguments apply() gets before any widget moves."""
     return {p.name: (p.default.copy() if p.kind == MATRIX else p.default) for p in spec}
+
+
+def shrink(spec: list[Param], values: dict[str, Any], factor: float) -> dict[str, Any]:
+    """*values* for a picture *factor* times smaller: lengths divided by it, areas by its square.
+
+    A whole number stays whole, and one that was not zero stays at least 1.
+    """
+    out = dict(values)
+    for p in spec:
+        if p.unit:
+            small = values[p.name] / factor ** UNITS[p.unit]
+            out[p.name] = small if p.kind == SLIDER else max(round(small), min(1, values[p.name]))
+    return out

@@ -34,6 +34,20 @@ returns an array of the same shape.</p>
 </table>
 <p>A colour arrives as the numbers the picker shows, with no conversion to linear light.</p>
 
+<h3>Settings in pixels</h3>
+<p>The scaled preview works on a smaller copy of the picture, where a radius of 10 pixels covers more than it does
+in the layer. A second dict, <code>UNITS</code>, names the sliders measured in pixels, and the preview then shrinks
+them with the picture: <code>"px"</code> is a length, <code>"px2"</code> an area.</p>
+<pre>UNITS = {"radius": "px", "min_area": "px2"}</pre>
+
+<h3>A long computation</h3>
+<p>Apply runs beside Krita's window: the dialog shows how long it has been running, and <b>Stop</b> ends it and leaves
+the layer as it was. An effect that knows how far it is can move the bar. Give <code>effect.py</code> a function
+<code>progress</code> and call it from <code>apply</code> with a number from 0 to 1. The template puts its own in its
+place, so in the notebook it may do nothing.</p>
+<pre>def progress(done):
+    pass</pre>
+
 <h3>What the filter changes</h3>
 <ul>
 <li>Only a paint layer in the RGB colour model, at 8 or 16 bit integer or 16 or 32 bit float depth. A float layer
@@ -46,8 +60,8 @@ Krita, but adding and removing a layer do, so <b>Ctrl+Z twice</b> brings the ori
 
 <h3>Preview</h3>
 <p>"Whole region, scaled down" shows everything, "Centre at full size" a crop from the centre without scaling. An
-effect that reads neighbours, a blur for example, looks stronger in the scaled preview, because its radius in
-pixels covers more of the picture. An error in <code>apply</code> is printed in red under the preview, and Apply
+effect that reads neighbours, a blur for example, looks stronger in the scaled preview unless <code>UNITS</code>
+names its radius. A line under the preview says which of the two holds. An error in <code>apply</code> is printed in red under the preview, and Apply
 stays disabled until it is fixed.</p>
 
 <h3>A second filter beside this one</h3>

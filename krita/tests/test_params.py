@@ -91,3 +91,30 @@ def test_what_has_no_widget_is_refused_with_its_name(value):
 def test_a_name_that_is_not_an_identifier_is_refused():
     with pytest.raises(P.ParamError):
         P.parse({"two words": False})
+
+
+SIZES = {"sigma": (3.0, 0.5, 16.0), "area": (50, 0, 1000), "radius": (4, 1, 8), "mode": ["A", "B"], "mix": (1.0, 0.0, 1.0)}
+
+
+def test_units_shrink_lengths_and_areas_with_the_preview():
+    spec = P.parse(SIZES, {"sigma": "px", "area": "px2", "radius": "px"})
+    values = P.shrink(spec, P.defaults(spec), 5)
+    assert values == {"sigma": pytest.approx(0.6), "area": 2, "radius": 1, "mode": "A", "mix": 1.0}
+    assert isinstance(values["radius"], int)
+
+
+def test_a_whole_length_never_shrinks_to_nothing_unless_it_was_nothing():
+    spec = P.parse(SIZES, {"area": "px2", "radius": "px"})
+    values = P.shrink(spec, {**P.defaults(spec), "area": 0, "radius": 1}, 14)
+    assert (values["area"], values["radius"]) == (0, 1)
+
+
+def test_without_units_the_preview_changes_no_setting():
+    spec = P.parse(SIZES)
+    assert P.shrink(spec, P.defaults(spec), 5) == P.defaults(spec)
+
+
+@pytest.mark.parametrize("units", [{"mode": "px"}, {"sigmma": "px"}, {"sigma": "pixels"}])
+def test_a_wrong_unit_is_refused_with_its_name(units):
+    with pytest.raises(P.ParamError, match=f"^{next(iter(units))}:"):
+        P.parse(SIZES, units)

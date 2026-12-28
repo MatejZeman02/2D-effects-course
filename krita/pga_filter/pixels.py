@@ -119,17 +119,40 @@ def write_layer(node, img: np.ndarray, x: int, y: int) -> None:
         raise PixelError("Krita refused to write the pixels into the layer.")
 
 
-def downscale(img: np.ndarray, longest: int) -> np.ndarray:
-    """A smaller copy whose longer side is at most *longest*, by averaging blocks of pixels."""
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    return np.where(c <= 0.04045, c / 12.92, ((np.maximum(c, 0.0) + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c: np.ndarray) -> np.ndarray:
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 0.0) ** (1 / 2.4) - 0.055)
+
+
+def shrink_factor(img: np.ndarray, longest: int) -> int:
+    """How many times smaller *img* must be for its longer side to fit in *longest* pixels."""
+    return max(1, int(np.ceil(max(img.shape[:2]) / longest)))
+
+
+def downscale(img: np.ndarray, factor: int, encoded: bool = True) -> np.ndarray:
+    """A copy *factor* times smaller, each pixel the mean of a block of *factor* by *factor*.
+
+    The mean is of light, so sRGB colours, *encoded*, are decoded first, and
+    each colour counts by its alpha, so what hides under full transparency
+    does not leak into the edges.
+    """
     h, w = img.shape[:2]
-    step = max(1, int(np.ceil(max(h, w) / longest)))
-    if step == 1:
-        return img.copy()
-    hh, ww = (h // step) * step, (w // step) * step
-    if hh == 0 or ww == 0:
-        return img[::step, ::step].copy()
-    blocks = img[:hh, :ww].reshape(hh // step, step, ww // step, step, 4)
-    return blocks.mean(axis=(1, 3), dtype=np.float32)
+    hh, ww = (h // factor) * factor, (w // factor) * factor
+    if factor == 1 or hh == 0 or ww == 0:
+        return img[::factor, ::factor].copy()
+    img = img[:hh, :ww]
+    alpha = img[..., 3:]
+    rgb = (srgb_to_linear(img[..., :3]) if encoded else img[..., :3]) * alpha
+
+    def mean(a: np.ndarray) -> np.ndarray:
+        return a.reshape(hh // factor, factor, ww // factor, factor, -1).mean(axis=(1, 3), dtype=np.float32)
+
+    small_alpha = mean(alpha)
+    small = mean(rgb) / np.maximum(small_alpha, 1e-6)
+    return np.dstack([linear_to_srgb(small) if encoded else small, small_alpha]).astype(np.float32)
 
 
 def centre_crop(img: np.ndarray, size: int) -> np.ndarray:
