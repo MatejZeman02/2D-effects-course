@@ -366,7 +366,7 @@ def pixel(ivec2 at) -> vec4:
     for dy in range_inclusive(-r, r):
         for dx in range_inclusive(-r, r):
             float k = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma))
-            total += k * srgb_to_linear_srgb(src[at + ivec2(dx, dy)].rgb)
+            total += k * srgb_to_linear_srgb(src[at - ivec2(dx, dy)].rgb)
             weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
@@ -391,7 +391,7 @@ def pixel(ivec2 at) -> vec4:
     float weight = 0.0
     for i in range_inclusive(-r, r):
         float k = exp(-float(i * i) / (2.0 * sigma * sigma))
-        total += k * srgb_to_linear_srgb(src[at + i * step].rgb)
+        total += k * srgb_to_linear_srgb(src[at - i * step].rgb)
         weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
@@ -498,7 +498,7 @@ def pixel(ivec2 at) -> vec4:
     for dy in range_inclusive(-r, r):
         for dx in range_inclusive(-r, r):
             float k = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma))
-            blurred += k * lab(at + ivec2(dx, dy)).x
+            blurred += k * lab(at - ivec2(dx, dy)).x
             weight += k
     blurred /= weight
     vec3 c = lab(at)
@@ -591,7 +591,7 @@ def blur_x_shared():
     float weight = 0.0
     for dx in range_inclusive(-r, r):
         float k = exp(-float(dx * dx) / (2.0 * sigma * sigma))
-        total += k * row[int(local_id.x) + R_MAX + dx]
+        total += k * row[int(local_id.x) + R_MAX - dx]
         weight += k
     dst[pixel] = vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
 
@@ -727,7 +727,7 @@ def gaussian_1d(sigma):
 SOLUTION_BLUR_NP = '''\
 def blur(a, sigma):
     """a, (h, w, c), blurred by a Gaussian of sigma pixels: rows, then columns, edges clamped."""
-    k = gaussian_1d(sigma)
+    k = gaussian_1d(sigma)[::-1]         # a convolution turns the kernel round, a Gaussian looks the same
     r = len(k) // 2
     h, w = a.shape[:2]
     p = np.pad(a, ((0, 0), (r, r), (0, 0)), mode="edge")
@@ -740,7 +740,8 @@ PARAMS = {
     "mode": ["Blur", "Sharpen"],
     "sigma": (3.0, 0.5, 16.0),
     "sharpen": (1.0, 0.0, 4.0),
-}'''
+}
+UNITS = {"sigma": "px"}              # the plugin's scaled preview shrinks sigma with the picture'''
 
 SOLUTION_APPLY = '''\
 def apply(img, mode, sigma, sharpen):
@@ -1462,11 +1463,11 @@ code(SHARPEN)
 md(r"""
 ## 6. Do Krity
 
-Krita kernely nespouští, filtr pro ni je proto v NumPy. NumPy nemá vlákno na pixel, umí ale celé pole najednou. Posunutý obrázek je **výřez** rozšířeného pole, `p[:, i:i + w]`, pohled na tatáž data bez kopie, a vážený součet $2r + 1$ výřezů je jeden průchod rozmazání.
+Krita kernely nespouští, filtr pro ni je proto v NumPy. NumPy nemá vlákno na pixel, umí ale celé pole najednou. Posunutý obrázek je **výřez** rozšířeného pole, `p[:, i:i + w]`, pohled na tatáž data bez kopie, a vážený součet $2r + 1$ výřezů je jeden průchod rozmazání. Konvoluce jádro otáčí (sekce 2), proto `blur` obrátí pořadí vah, `[::-1]`. Gaussovo jádro je souměrné a výsledek se nezmění, s nesouměrným by bez obrácení vyšel zrcadlově.
 
 @img(numpy_shifts.png, 760, Řádek rozšířený o okraje a pět výřezů posunutých o jeden pixel, každý vynásobený svou vahou a sečtený)
 
-Filtr je hotový a umí `Blur` ze sekce 3 a `Sharpen` ze sekce 5. První buňka obsahuje převody barev, váhy Gaussova jádra `gaussian_1d` a `PARAMS`, druhá `blur` a `apply`. Třetí ho spustí v Sáře.
+Filtr je hotový a umí `Blur` ze sekce 3 a `Sharpen` ze sekce 5. První buňka obsahuje převody barev, váhy Gaussova jádra `gaussian_1d`, `PARAMS` a `UNITS`, druhá `blur` a `apply`. Třetí ho spustí v Sáře.
 """)
 
 code(HELPERS_NP + "\n\n\n" + PARAMS_NP)
@@ -1500,8 +1501,8 @@ V `krita/pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as 
 
 <details><summary>💡 Nápověda</summary>
 
-1. Do `effect.py` patří pomocné funkce, `PARAMS`, `blur` a `apply`, nic z buňky se `sara.live`.
-2. Náhled počítá jen malou kopii, pomalé je až Apply na celé fotce. Zkuste filtr nejdřív na výběru. Ve zmenšeném náhledu „Whole region, scaled down“ vypadá rozmazání silnější, skutečnou sílu ukáže „Centre at full size“.
+1. Do `effect.py` patří pomocné funkce, `PARAMS`, `UNITS`, `blur` a `apply`, nic z buňky se `sara.live`.
+2. Náhled počítá jen malou kopii, pomalé je až Apply na celé fotce. Zkuste filtr nejdřív na výběru. `UNITS` říká, že `sigma` je v pixelech, a zmenšený náhled „Whole region, scaled down“ ji proto zmenší s obrázkem. Bez toho by v něm rozmazání vypadalo silnější než na vrstvě.
 </details>
 
 <details><summary>❓ Otázka: proč má vystřižený předmět po rozmazání tmavý lem?</summary>

@@ -1079,6 +1079,22 @@ def apply(img, amount):
 > **👉 Tip**
 > Po uložení `effect.py` stačí okno filtru zavřít a znovu otevřít, Kritu restartovat nemusíte.
 
+<details><summary>📖 Parametry v pixelech a dlouhý výpočet</summary>
+
+Náhled počítá zmenšenou kopii obrázku. Poloměr 10 pixelů v ní zabere větší část obrázku než na vrstvě, a efekt proto vypadá silnější. Řekněte šabloně, které parametry jsou v pixelech, a náhled je zmenší s obrázkem. `"px"` je délka, `"px2"` plocha:
+
+```python
+UNITS = {"radius": "px", "min_area": "px2"}
+```
+
+Když výpočet trvá dlouho, okno ukazuje, jak dlouho už běží, a tlačítko **Stop** ho ukončí. Pokud `apply` ví, kolik má hotovo, může volat funkci `progress` s číslem od 0 do 1 a okno ukáže procenta. V notebooku nedělá nic, v Kritě ji šablona nahradí svou:
+
+```python
+def progress(done):
+    pass
+```
+</details>
+
 ### 🎯 Úkol 6: šedá podle OKLab v Kritě
 
 Vložte do `effect.py` verzi s OKLabem z úkolu 5 a vyzkoušejte ji na fotce.

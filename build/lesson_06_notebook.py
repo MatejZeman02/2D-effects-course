@@ -144,7 +144,7 @@ def pixel(ivec2 at) -> vec4:
     float weight = 0.0
     for dx in range_inclusive(-r, r):
         float k = exp(-float(dx * dx) / (2.0 * sigma * sigma))
-        total += k * src[at + ivec2(dx, 0)].rgb
+        total += k * src[at - ivec2(dx, 0)].rgb
         weight += k
     return vec4(total / weight, 1.0)"""
 
@@ -159,7 +159,7 @@ def pixel(ivec2 at) -> vec4:
     float weight = 0.0
     for dy in range_inclusive(-r, r):
         float k = exp(-float(dy * dy) / (2.0 * sigma * sigma))
-        total += k * src[at + ivec2(0, dy)].rgb
+        total += k * src[at - ivec2(0, dy)].rgb
         weight += k
     return vec4(total / weight, 1.0)"""
 
@@ -302,7 +302,7 @@ def gaussian_1d(sigma):
 
 def blur(a, sigma):
     """a, (h, w, c), blurred by a Gaussian of sigma pixels, rows then columns, edges clamped (the convolution lesson)."""
-    k = gaussian_1d(sigma)
+    k = gaussian_1d(sigma)[::-1]         # a convolution turns the kernel round, a Gaussian looks the same
     r = len(k) // 2
     h, w = a.shape[:2]
     p = np.pad(a, ((0, 0), (r, r), (0, 0)), mode="edge")

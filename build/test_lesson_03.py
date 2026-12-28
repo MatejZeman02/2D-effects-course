@@ -193,7 +193,7 @@ def test_the_two_passes_are_the_2d_kernel(photo, solved):
     w = np.outer(k, k)
     flat = sum(w[dy, dx] * p[dy:dy + 90, dx:dx + 120] for dy in range(2 * r + 1) for dx in range(2 * r + 1))
     assert np.abs(two - to_srgb(flat / w.sum())).max() < 1e-9
-    assert "src[at + i * step]" in nb.PASS and "if along_y:" in nb.PASS
+    assert "src[at - i * step]" in nb.PASS and "if along_y:" in nb.PASS
     assert nb.PASS.splitlines()[0] == '%%gmacs "coffee" -> "Blur X" halo=32'
     assert 'first = doc.kernels["Blur X"]' in nb.SECOND_PASS and "along_y=True" in nb.SECOND_PASS
     assert 'into="Blur Y"' in nb.SECOND_PASS and "%%gmacs" not in nb.SECOND_PASS   # the same kernel, rerun

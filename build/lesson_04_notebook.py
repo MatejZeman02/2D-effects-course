@@ -128,7 +128,7 @@ def pixel(ivec2 at) -> vec4:
     for dy in range_inclusive(-r, r):
         for dx in range_inclusive(-r, r):
             float k = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma))
-            ivec2 p = (at + ivec2(dx, dy) + N) % N
+            ivec2 p = (at - ivec2(dx, dy) + N) % N
             total += k * srgb_to_linear_srgb(src[p].rgb)
             weight += k
     return vec4(linear_srgb_to_srgb(total / weight), 1.0)"""
@@ -248,7 +248,8 @@ PARAMS = {{
     "length": ({MOTION_LENGTH}, 1, 40),
     "angle": ({MOTION_ANGLE}, -90, 90),
     "noise": (0.01, 0.001, 0.1, 0.001),
-}}'''
+}}
+UNITS = {{"sigma": "px", "length": "px"}}      # the plugin's scaled preview shrinks both with the picture'''
 
 APPLY_NP = '''\
 def apply(img, mode, sigma, length, angle, noise):
@@ -1648,7 +1649,7 @@ Tuto sekci udělejte doma. Filtr do Krity je celý v NumPy a je hotový. Má čt
 
 Posuvník `noise` je odmocnina z $K$, poměr velikosti šumu k velikosti signálu. Posuvník v něm je rovnoměrnější: $K$ od $0.000001$ do $0.01$ je `noise` od 0.001 do 0.1.
 
-První buňka jsou pomocné funkce, ty znáte z úkolů výše. Druhá je `PARAMS` a `apply`.
+První buňka jsou pomocné funkce, ty znáte z úkolů výše. Druhá je `PARAMS`, `UNITS` a `apply`.
 """)
 
 code(KRITA_HELPERS)

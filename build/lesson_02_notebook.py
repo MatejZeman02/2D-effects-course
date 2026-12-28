@@ -918,7 +918,7 @@ Přepněte náhled filtru mezi „Whole region, scaled down“ a „Centre at fu
 
 <details><summary>🔑 Odpověď</summary>
 
-Zmenšený náhled dostane zmenšené pole, generátor ale měří polohy v pixelech: `scale = 400` je 400 pixelů v jakkoli velkém poli, takže se do menšího vejde víc útvarů. Skutečnou velikost ukáže „Centre at full size“.
+Zmenšený náhled dostane zmenšené pole, generátor ale měří polohy v pixelech: `scale = 400` je 400 pixelů v jakkoli velkém poli, takže se do menšího vejde víc útvarů. Skutečnou velikost ukáže „Centre at full size“. Nebo šabloně pod `PARAMS` napište `UNITS = {"scale": "px", "relief": "px"}` a náhled obě délky zmenší s obrázkem.
 
 </details>
 

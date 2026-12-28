@@ -88,7 +88,7 @@ def pixel(ivec2 at) -> vec4:
             vec2 w = exp(-d2 / (2.0 * vec2(sigma * sigma, wide * wide)))
             if abs(dx) > r1 or abs(dy) > r1:
                 w.x = 0.0
-            total += w * light(at + ivec2(dx, dy))
+            total += w * light(at - ivec2(dx, dy))
             weight += w
     vec2 g = total / weight
     return vec4(g.x, g.y, light(at), 1.0)"""
@@ -374,7 +374,7 @@ def tone(ivec2 at) -> float:
     for dy in range_inclusive(-6, 6):
         for dx in range_inclusive(-6, 6):
             float w = exp(-float(dx * dx + dy * dy) / 8.0)
-            total += w * light(at + ivec2(dx, dy))
+            total += w * light(at - ivec2(dx, dy))
             weight += w
     return total / weight
 
@@ -505,7 +505,7 @@ def pixel(ivec2 at) -> vec4:
     for dy in range_inclusive(-r, r):
         for dx in range_inclusive(-r, r):
             float w = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma))
-            vec2 g = gradient(at + ivec2(dx, dy))
+            vec2 g = gradient(at - ivec2(dx, dy))
             j += w * vec3(g.x * g.x, g.y * g.y, g.x * g.y)
             weight += w
     j /= weight
@@ -630,7 +630,7 @@ def pixel(ivec2 at) -> vec4:
     for dy in range_inclusive(-r, r):
         for dx in range_inclusive(-r, r):
             float w = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma))
-            total += w * light(at + ivec2(dx, dy))
+            total += w * light(at - ivec2(dx, dy))
             weight += w
     float ratio = light(at) / max(total / weight, 0.0001)
     return vec4(vec3(clamp(1.0 - gain * (1.0 - ratio), 0.0, 1.0)), 1.0)"""
@@ -692,7 +692,7 @@ def gaussian_1d(sigma):
 
 def blur(a, sigma):
     """a, (h, w, c), blurred by a Gaussian of sigma pixels, rows then columns, edges clamped (lesson 3)."""
-    k = gaussian_1d(sigma)
+    k = gaussian_1d(sigma)[::-1]         # a convolution turns the kernel round, a Gaussian looks the same
     r = len(k) // 2
     h, w = a.shape[:2]
     p = np.pad(a, ((0, 0), (r, r), (0, 0)), mode="edge")
@@ -827,7 +827,8 @@ PARAMS = {{
     "on_photo": False,
     "cell": ({CELL}, 4.0, 24.0),
     "inks": ["CMYK", "Black only"],
-}}'''
+}}
+UNITS = {{"sigma": "px", "cell": "px"}}        # the plugin's scaled preview shrinks both with the picture'''
 
 APPLY_NP = '''\
 def apply(img, style, sigma, p, epsilon, phi, levels, scale, angle, on_photo, cell, inks):
@@ -930,7 +931,7 @@ def tone(ivec2 at) -> float:
     for dy in range_inclusive(-6, 6):
         for dx in range_inclusive(-6, 6):
             float w = exp(-float(dx * dx + dy * dy) / 8.0)
-            total += w * light(at + ivec2(dx, dy))
+            total += w * light(at - ivec2(dx, dy))
             weight += w
     return total / weight
 
@@ -1719,7 +1720,7 @@ V `pga_filter/effect.py` nahraďte všechno pod řádkem `import numpy as np` ob
 
 <details><summary>ℹ️ Šrafování nebo rastr v Kritě vypadá jinak než ve zmenšeném náhledu?</summary>
 
-Náhled filtru ve zmenšené velikosti zmenší i obrázek, ale textura tahů a buňka rastru `cell` mají pevnou velikost v pixelech, takže čáry a tečky se v něm zdají hrubší. Přepněte náhled na „Centre at full size“.
+Zmenšený náhled zmenší s obrázkem i `sigma` a `cell`, ty má v `UNITS`. Textura tahů má ale pevnou velikost v pixelech, takže šrafy se v něm zdají hrubší, a tečky rastru jsou tak malé, že splývají. Přepněte náhled na „Centre at full size“.
 </details>
 """)
 
