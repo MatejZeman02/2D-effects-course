@@ -579,7 +579,7 @@ def ideas(img, L):
          crop)
     bayer = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 + 1 / 32
     threshold = np.tile(bayer, (img.shape[0] // 4 + 1, img.shape[1] // 4 + 1))[:img.shape[0], :img.shape[1]]
-    idea("idea_dither.png", [("Bayerův rozptyl, tečky o jednom pixelu", L > threshold)], (slice(150, 330), slice(330, 600)))
+    idea("idea_dither.png", [("Bayer dithering, tečky o jednom pixelu", L > threshold)], (slice(150, 330), slice(330, 600)))
 
 
 def hatch_layers(L):

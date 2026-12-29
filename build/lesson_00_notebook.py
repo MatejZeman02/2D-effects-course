@@ -491,7 +491,7 @@ Pod posuvníkem buňka ukazuje dva časy, například `GPU 0.21 ms, round trip 3
 
 | Čas | Co zahrnuje |
 |---|---|
-| GPU | jen běh kernelu na grafické kartě, změřený časovými značkami (*timestamps*) přímo na GPU |
+| GPU | jen běh kernelu na grafické kartě, změřený přes *timestamps* přímo na GPU |
 | round trip | celou cestu z notebooku a zpět: příkaz přes spojení, běh kernelu a odpověď |
 
 Výkon metody popisuje čas GPU. Round trip bývá o řád i víc delší, je to režie spojení a Pythonu a v hotovém filtru odpadne. Jedno měření kolísá, proto `sara.bench` spustí kernel, který naposledy zapsal danou vrstvu, víckrát po sobě a vrátí medián obou časů v milisekundách:
@@ -1137,7 +1137,7 @@ Spusťte je a vyzkoušejte posuvníky.
 
 ### Bílý šum z hashe
 
-GPU nemá funkci `random()`, každé vlákno ale zná svou pozici. **Hash** promíchá bity čísla tak, že ze sousedních vstupů vyjdou nesouvisející výstupy. Z pozice pixelu a semínka `seed` tak vznikne číslo, které vypadá náhodně, a přitom vyjde při každém spuštění stejně. `uint` je celé číslo bez znaménka, `^` je bitový XOR a `>>` posun bitů doprava. Přetečení při násobení je tu záměr. Šumu a hashům se podrobně věnuje lekce 2.
+GPU nemá funkci `random()`, každé vlákno ale zná svou pozici. **Hash** promíchá bity čísla tak, že ze sousedních vstupů vyjdou nesouvisející výstupy. Z pozice pixelu a seedu tak vznikne číslo, které vypadá náhodně, a přitom vyjde při každém spuštění stejně. `uint` je celé číslo bez znaménka, `^` je bitový XOR a `>>` posun bitů doprava. Přetečení při násobení je tu záměr. Šumu a hashům se podrobně věnuje lekce 2.
 """)
 
 code("""

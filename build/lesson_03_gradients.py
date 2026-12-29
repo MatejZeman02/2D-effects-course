@@ -351,10 +351,10 @@ def pyramid_picture():
     L = d.lightness(d.load("coffee.png")[::2, :d.PANEL_X:2])
     bands, rest = laplacian_pyramid(L.astype(np.float64), 4)
     shown = [0.5 + band / (4 * band.std()) for band in bands] + [rest]
-    titles = ["patro 1, nejjemnější", "patro 2", "patro 3", "patro 4, obrysy", "zbytek"]
+    titles = ["úroveň 1, nejjemnější", "úroveň 2", "úroveň 3", "úroveň 4, obrysy", "zbytek"]
     row_of(shown, titles, "gradient_pyramid.png",
-           "každé patro je rozdíl dvou rozmazání v polovičním rozlišení předchozího, "
-           "a sečtená patra dají přesně původní fotku", width=3.4)
+           "každá úroveň je rozdíl dvou rozmazání v polovičním rozlišení předchozího, "
+           "a sečtené úrovně dají přesně původní fotku", width=3.4)
 
 
 def flow_picture():

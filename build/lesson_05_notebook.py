@@ -1160,7 +1160,7 @@ Dobrý nápad musí mít **velikost nebo hustotu značky**, kterou jde zvolit, a
 
 Dělá tečky podle světlosti, ale každá je velká jeden pixel a jejich velikost nejde ovlivnit. Vypadá jako zrnění, ne jako tisk.
 
-@img(idea_dither.png, 520, Bayerův rozptyl dává jemné zrnění, tečky jsou jen jeden pixel velké)
+@img(idea_dither.png, 520, Bayer dithering dává jemné zrnění, tečky jsou jen jeden pixel velké)
 
 </details>
 
@@ -1197,7 +1197,7 @@ Vpravo je průměrná amplituda v kruzích stejné frekvence, celé spektrum jak
 
 Na hraně je $D$ kladné na světlé straně a záporné na tmavé, uprostřed plochy nula. Podobně vidí hrany i sítnice: buňky reagují na rozdíl středu a okolí, a Marr a Hildreth z toho v roce 1980 udělali detektor hran.
 
-@img(dog_profile.png, 900, Dvě Gaussovy křivky různé šířky, jejich rozdíl ve tvaru mexického klobouku a odezva rozdílu na schodovou hranu se zákmity na obou stranách)
+@img(dog_profile.png, 900, Dvě Gaussovy křivky různé šířky, jejich rozdíl ve tvaru mexického klobouku a odezva rozdílu na schodovou hranu s překmity na obou stranách)
 
 <details><summary>📖 Proč rozdíl dvou rozmazání najde hrany</summary>
 
@@ -1364,7 +1364,7 @@ Proč světlost a ne jas z lineárního RGB: jas roste se světlem, ale oko vid�
 code(KUWAHARA, solve=[(QUADRANT_STUB, SOLUTION_QUADRANT)])
 
 md(r"""
-<details><summary>📖 Kreslený vzhled z malby a řetěz průchodů</summary>
+<details><summary>📖 Kreslený vzhled z malby a multi-pass</summary>
 
 V buňce kernelu `Toon` změňte první řádek na
 
@@ -1372,7 +1372,7 @@ V buňce kernelu `Toon` změňte první řádek na
 %%gmacs "Kuwahara" -> "Toon" lines=XDoG levels=5
 ```
 
-a spusťte ji znovu. Zkuste také `Blurs` z vrstvy `Kuwahara`, aby i čáry byly klidnější: první řádek `%%gmacs "Kuwahara" -> "Blurs" halo=32` a pak znovu `XDoG` a `Toon`. Tak vypadá řetěz průchodů, *pipeline*: každý kernel čte vrstvu, kterou zapsal předchozí.
+a spusťte ji znovu. Zkuste také `Blurs` z vrstvy `Kuwahara`, aby i čáry byly klidnější: první řádek `%%gmacs "Kuwahara" -> "Blurs" halo=32` a pak znovu `XDoG` a `Toon`. Tak vypadá multi-pass pipeline: každý kernel čte vrstvu, kterou zapsal předchozí.
 
 @img(pipeline.png, 900, Řetěz vrstev lekce: fotka, Kuwahara, rozmazání, XDoG a toon, se šipkami od vrstvy ke kernelu, který ji čte)
 
@@ -1442,11 +1442,11 @@ S $q = 1$ klesá vliv s rozptylem pomalu, a tak se osm výsečí průměruje sko
 
 # --- 6. Flow and anisotropic Kuwahara ---------------------------------------------
 md(r"""
-## 6. Tok hran: malba a čáry podél hran
+## 6. Edge tangent flow: malba a čáry podél hran
 
-Kruh Generalized Kuwahary je stejný do všech stran a XDoG ze sekce 2 také rozmazává do všech stran stejně. Malíř ale vede štětec podél tvaru, podél chlupů nebo obrysu oka, a kreslíř stejně tak čáru. Obojí potřebuje pro každý pixel vědět, kam hrana směřuje: **tečnu hran** (*edge tangent flow*). Sekce ji spočítá jednou a použije dvakrát, nejdřív v anizotropní Kuwaharovi a pak v čarách podél toku.
+Kruh Generalized Kuwahary je stejný do všech stran a XDoG ze sekce 2 také rozmazává do všech stran stejně. Malíř ale vede štětec podél tvaru, podél chlupů nebo obrysu oka, a kreslíř stejně tak čáru. Obojí potřebuje pro každý pixel vědět, kam hrana směřuje: **edge tangent flow** (ETF), tečnu ke hraně v každém pixelu. Sekce ho spočítá jednou a použije dvakrát, nejdřív v anizotropní Kuwaharovi a pak v čarách podél toku.
 
-### Tečna hran
+### Výpočet edge tangent flow
 
 Směr hrany je kolmý na gradient, který už umíme ze Sobela z lekce 3. Přímo ho ale průměrovat nejde: gradient míří na jednu stranu hrany a na druhé na opačnou, takže by se zrušily. Průměruje se proto jeho čtverec, **strukturní tenzor** (*structure tensor*), který na znaménku nezávisí.
 
@@ -1463,9 +1463,9 @@ $$\theta = \tfrac{1}{2}\, \operatorname{atan2}\!\big(2 J_{xy},\ J_{xx} - J_{yy}\
 a tečna je k němu kolmá, $t = (-\sin\theta,\ \cos\theta)$. Jak jasný směr je, říká $A = \sqrt{(J_{xx} - J_{yy})^2 + 4 J_{xy}^2} \,/\, (J_{xx} + J_{yy})$: 1 na rovné hraně a 0 tam, kde se obraz mění stejně do všech stran.
 </details>
 
-@img(flow_field.png, 760, Úsečky tečny hran na výřezu oka kočky, oranžové tam, kde je směr jasný, modré tam, kde ne)
+@img(flow_field.png, 760, Úsečky edge tangent flow na výřezu oka kočky, oranžové tam, kde je směr jasný, modré tam, kde ne)
 
-Kernel `Flow` je hotový. Zapíše tečnu do červené a zelené složky (z $-1$ až 1 převedenou na 0 až 1) a jasnost směru $A$ do modré. Spusťte ho.
+Kernel `Flow` je hotový. Zapíše tečnu do červené a zelené složky (z $-1$ až 1 převedenou na 0 až 1) a jasnost směru (*anisotropy*) $A$ do modré. Spusťte ho.
 """)
 
 code(FLOW)
@@ -1525,7 +1525,7 @@ Podél tečny se barva skoro nemění, a tak se tam dá průměrovat daleko a hr
 
 ### Čáry podél toku
 
-Tečna hran poslouží i čarám. XDoG rozmazává do všech stran, a tak se čára na srsti nebo na zašuměném obrysu rozpadne na kousky. Kang, Lee a Chui v roce 2007 proto DoG rozdělili na dva jednorozměrné kroky, jeden napříč hrany a druhý podél ní (*flow-based DoG*, FDoG):
+Edge tangent flow poslouží i čarám. XDoG rozmazává do všech stran, a tak se čára na srsti nebo na zašuměném obrysu rozpadne na kousky. Kang, Lee a Chui v roce 2007 proto DoG rozdělili na dva jednorozměrné kroky, jeden napříč hrany a druhý podél ní (*flow-based DoG*, FDoG):
 
 1. **Napříč** hledá hranu DoG. Kernel `Across` vezme úsečku, která pixelem prochází kolmo k tečně, ve směru $n = (-t_y,\ t_x)$, a obě Gaussova rozmazání, $G_\sigma$ i $G_{k\sigma}$, spočítá jen po ní. Úzké zapíše do červené a široké do zelené, stejně jako `Blurs` v sekci 1.
 2. **Podél** se obě rozmazání zprůměrují. Kernel `FDoG` jde z pixelu krok po kroku po tečně oběma směry a v každém bodě přičte hodnotu vrstvy `Across`. Krok $i$ má Gaussovu váhu $e^{-i^2 / (2\,\text{reach}^2)}$, takže `reach` je délka tahu, přes který se průměruje. Podél hrany se světlost skoro nemění, a tak průměr hranu nerozmaže. Jen spojí přerušované kousky čáry a utlumí chlupy, které vedou napříč.
@@ -1731,7 +1731,7 @@ md(r"""
 - Rozdíl dvou Gaussových rozmazání je pásmová propust: nechá detaily mezi dvěma velikostmi. XDoG ho zesílí a pošle přes měkký práh, výsledek jsou čáry tuší.
 - Kreslený vzhled je posterizovaná světlost krát čáry.
 - Kuwahara vyhladí plochy a nechá hrany. Zobecněná verze skládá osm měkkých výsečí kruhu podle toho, jak jsou klidné.
-- Tečna hran ze strukturního tenzoru vede tahy i čáry. Anizotropní Kuwahara protáhne kruh v elipsu podél ní a FDoG rozmaže napříč hrany a zprůměruje podél ní, takže se kousky čar spojí.
+- Edge tangent flow ze strukturního tenzoru vede tahy i čáry. Anizotropní Kuwahara protáhne kruh v elipsu podél něj a FDoG rozmaže napříč hrany a zprůměruje podél ní, takže se kousky čar spojí.
 - Šrafování vrství ručně kreslenou texturu tahů otočenou do různých směrů, každá vrstva se zapíná od tmavšího tónu, a přes šrafy kreslí obrysy z XDoG.
 - Rastr kreslí tečku s plochou podle pokrytí, každá barva CMYK na mřížce jiného úhlu, aby nevzniklo moiré.
 
@@ -1740,7 +1740,7 @@ md(r"""
 - **Cannyho detektor hran** a hystereze: pracují po krocích přes celý obrázek.
 - **Znaky ASCII** místo teček. Potřebují obrázek s písmeny jako druhý vstup, a to teď umíte.
 - **Paleta.** Místo posterizace světlosti se barvy dají zaokrouhlit na paletu několika barev, vybranou ručně nebo shlukováním (k-means).
-- **Vícestupňová Kuwahara** (Kyprianidis, 2011), která filtruje i zmenšený obrázek a velké plochy tak hladí víc.
+- **Vícestupňová Kuwahara** (*multi-scale*, Kyprianidis, 2011), která filtruje i zmenšený obrázek a velké plochy tak hladí víc.
 - **Tok a skica v NumPy**, tedy v Kritě.
 
 </details>
@@ -1748,9 +1748,9 @@ md(r"""
 <details><summary>🎯 Bonusové úkoly</summary>
 
 1. **Barevné čáry.** Místo černé kreslete čáry barvou: tmavší verzí barvy plochy pod nimi, nebo pevnou barvou z výběru barvy (`source_color`).
-2. **Šrafy podél toku.** Do `Hatching` pošlete vrstvu `Flow` a otáčejte čáry podle tečny hran místo pevného úhlu.
+2. **Šrafy podél toku.** Do `Hatching` pošlete vrstvu `Flow` a otáčejte čáry podle edge tangent flow místo pevného úhlu.
 3. **Čárový rastr.** Nahraďte `screen_dot` pruhem, jehož šířka sleduje pokrytí, jako u rytiny.
-4. **Rychlá Kuwahara.** Součty ve čtvercích jdou spočítat z integrálního obrazu (*summed-area table*) v konstantním čase, nezávisle na poloměru. Napište to v NumPy přes `np.cumsum`.
+4. **Rychlá Kuwahara.** Součty ve čtvercích jdou spočítat ze *summed-area table* v konstantním čase, nezávisle na poloměru. Napište to v NumPy přes `np.cumsum`.
 
 </details>
 

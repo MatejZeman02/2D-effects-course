@@ -527,7 +527,7 @@ Funguje, ale pro každou fotku jiné číslo, a hra by ho musela ladit pro každ
 
 <details><summary>Lokální úpravy: každou oblast zvlášť</summary>
 
-Vypadá dobře, ale kolem silné hrany vzniká svatozář. Jak se jí vyhnout, je ve složené části na konci lekce.
+Vypadá dobře, ale kolem silné hrany vzniká halo. Jak se mu vyhnout, je ve složené části na konci lekce.
 
 </details>
 
@@ -632,7 +632,7 @@ Průměr celého obrázku je **redukce**: z milionu čísel jedno. Jedno vlákno
 
 <details><summary>📖 Proč redukce neumí histogram</summary>
 
-Redukce umí jen čísla, která se sčítají v libovolném pořadí. Histogram by potřeboval, aby vlákna zapisovala do společných přihrádek (*atomics*), a ty buňka `%%gmacs` zatím nenabízí.
+Redukce umí jen čísla, která se sčítají v libovolném pořadí. Histogram by potřeboval, aby vlákna zapisovala do společných přihrádek (*bins*) přes atomics, a ty buňka `%%gmacs` zatím nenabízí.
 </details>
 
 ### 🎯 Úkol 2: logaritmus jasu
@@ -789,9 +789,9 @@ md(r"""
 
 Tonemapper křivka je pro všechny pixely stejná. Stlačí dvacet expozičních stupňů do osmi, a stejně stlačí i malé rozdíly, kresbu mraků nebo nátěr rakety. Obrázek pak vypadá ploše. **Lokální tone mapping** stlačí velké rozdíly mezi oblastmi a malé rozdíly nechá.
 
-Nejjednodušší pokus rozdělí logaritmus jasu na rozmazaný **základ** a **detail**, rozdíl od základu. Základ stlačí a detail přičte zpět. Rozmazání ale u silné hrany míchá obě strany: kolem jasné lampy je základ jasnější než okolí, a jeho stlačení okolí ztmaví. Vznikne tmavá **svatozář** (*halo*), na obrázku uprostřed.
+Nejjednodušší pokus rozdělí logaritmus jasu na rozmazaný **základ** a **detail**, rozdíl od základu. Základ stlačí a detail přičte zpět. Rozmazání ale u silné hrany míchá obě strany: kolem jasné lampy je základ jasnější než okolí, a jeho stlačení okolí ztmaví. Vznikne tmavé **halo**, na obrázku uprostřed.
 
-@img(local_tonemap.png, 900, Výřez s lampami třikrát: s tonemapper křivkou pro celý obrázek, se základem a detailem a tmavou svatozáří kolem lamp, a s lokálním Laplaceovým filtrem bez svatozáře)
+@img(local_tonemap.png, 900, Výřez s lampami třikrát: s tonemapper křivkou pro celý obrázek, se základem a detailem a tmavým halo kolem lamp, a s lokálním Laplaceovým filtrem bez halo)
 
 **Laplaceova pyramida.** Burt a Adelson v roce 1983 rozložili obrázek podle velikosti detailů. **Gaussova pyramida** obrázek opakovaně rozmaže malým jádrem $(1\;4\;6\;4\;1) / 16$ a zmenší na polovinu. Každá úroveň **Laplaceovy pyramidy** je rozdíl úrovně Gaussovy pyramidy a zvětšené úrovně pod ní, a poslední úroveň je nejmenší Gaussova:
 
@@ -807,7 +807,7 @@ Rozdíl dvou rozmazání je DoG, tedy skoro Laplaceův operátor z lekce o konvo
 
 $$r_g(x) = g + \operatorname{sign}(x - g)\, \sigma_r \cdot \begin{cases} t^\alpha & t \le 1 \\ 1 + \beta\,(t - 1) & t > 1 \end{cases}$$
 
-S $\alpha < 1$ detail zesílí, s $\beta < 1$ se hrany stlačí. Obě větve se v $t = 1$ potkají, takže $r_g$ je spojitá. Rozdíl přes hranu se nikdy nezesílí, a proto svatozář nevznikne.
+S $\alpha < 1$ detail zesílí, s $\beta < 1$ se hrany stlačí. Obě větve se v $t = 1$ potkají, takže $r_g$ je spojitá. Rozdíl přes hranu se nikdy nezesílí, a proto halo nevznikne.
 
 @img(remap.png, 700, Funkce r_g kolem g: uvnitř pásu sigma_r detail, beze změny nebo zesílený, vně pásu hrana se sklonem beta)
 
@@ -817,7 +817,7 @@ Přemapovat obrázek zvlášť pro každý koeficient by trvalo dlouho. Rychlá 
 
 """ + answer(LOCAL_NP) + r"""
 
-**Otázka: proč základ a detail udělají kolem lamp svatozář, a lokální Laplaceův filtr ne?** Rozmazání neví, kde je hrana. Základ kolem lampy je průměr lampy a tmavého okolí, je tedy jasnější než okolí, a stlačení ho stáhne dolů i s okolím. Lokální filtr se pro každý koeficient ptá, jak daleko je pixel od hodnoty $g$ v tom místě. Lampa je od tmavého okolí dál než $\sigma_r$, a tak je pro okolí hranou: její rozdíl se jen stlačí, nikdy se nepřičte k detailu. Detail okolí, kresba mraků, zůstane, protože je od $g$ blíž než $\sigma_r$.
+**Otázka: proč základ a detail udělají kolem lamp halo, a lokální Laplaceův filtr ne?** Rozmazání neví, kde je hrana. Základ kolem lampy je průměr lampy a tmavého okolí, je tedy jasnější než okolí, a stlačení ho stáhne dolů i s okolím. Lokální filtr se pro každý koeficient ptá, jak daleko je pixel od hodnoty $g$ v tom místě. Lampa je od tmavého okolí dál než $\sigma_r$, a tak je pro okolí hranou: její rozdíl se jen stlačí, nikdy se nepřičte k detailu. Detail okolí, kresba mraků, zůstane, protože je od $g$ blíž než $\sigma_r$.
 </details>
 """)
 

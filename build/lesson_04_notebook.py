@@ -1286,7 +1286,7 @@ Kosinusovka s fází 0 je sudá, a proto má spektrum jen reálné. Sinusovka je
 - Některé body jsou protějškem samy sobě: DC složka, a u sudého $N$ i frekvence $N/2$, protože $-N/2$ je v DFT tentýž index. Jejich hodnota je proto reálná.
 - Po `fftshift` je nulová frekvence na indexu $N/2$ a první řádek je frekvence $-N/2$. Jeho protějšek $+N/2$ je tentýž řádek, a nakreslené spektrum je proto souměrné až na první řádek a první sloupec.
 - **Polovina spektra stačí.** `np.fft.rfft2` počítá jen polovinu spektra, zhruba za polovinu času a paměti, a `np.fft.irfft2` z ní obrázek vrátí.
-- **Maska musí souměrnost zachovat**, $H(-u, -v) = \overline{H(u, v)}$, jinak zpětná transformace vyjde komplexní. Gaussova i kruhová maska ji mají samy. Vrubový filtr z bonusových úkolů musí vynulovat oba body páru.
+- **Maska musí souměrnost zachovat**, $H(-u, -v) = \overline{H(u, v)}$, jinak zpětná transformace vyjde komplexní. Gaussova i kruhová maska ji mají samy. Notch filtr z bonusových úkolů musí vynulovat oba body páru.
 
 </details>
 
@@ -1330,9 +1330,9 @@ Svět má strukturu ve všech velikostech najednou. Fotka obsahuje velké plochy
 | **A** světlý střed | DC složka a nízké frekvence: průměrný jas a velké plochy, nejsilnější vlny fotky |
 | **B** kříž přes střed | okraje dlaždice: levý okraj nenavazuje na pravý a horní na dolní. S fotkou samotnou nesouvisí a okno ho odstraní |
 | **C** paprsek ze středu | dlouhá rovná hrana ve fotce. Paprsek leží kolmo na ni, u Lenny jsou to šikmé hrany klobouku a vlasů |
-| **D** dohasínání od středu | čím jemnější detail, tím slabší vlna. Tento sklon mají skoro všechny fotky stejný |
+| **D** falloff od středu | čím jemnější detail, tím slabší vlna. Tento sklon mají skoro všechny fotky stejný |
 | **E** tmavý okraj | nejvyšší frekvence, kde už zbyl jen šum snímače a zaokrouhlení do osmi bitů: rovné dno bez struktury |
-| **F** body a vějíře | opakovaný vzor, třeba cihly, látka nebo plot. Rozteč bodů je převrácená perioda vzoru |
+| **F** body a pruhy | opakovaný vzor, třeba cihly, látka nebo plot. Rozteč bodů je převrácená perioda vzoru |
 
 Hvězdu tedy čtěte podle toho, co z ní *vybočuje*: paprsek znamená výraznou hranu, body opakovaný vzor, menší hvězda rozmazanou fotku (D klesá rychleji) a zrnitý okraj šum (E je výš).
 </details>
@@ -1343,7 +1343,7 @@ Rozmazaná fotka `astronaut_blur` má spektrum menší než `astronaut`. Která 
 
 <details><summary>🔑 Odpověď</summary>
 
-Změnila se část D. Rozmazání vynásobí spektrum Gaussem, který k vysokým frekvencím klesá k nule, takže hvězda dohasíná dřív a tmavý okraj E začíná blíž ke středu. Střed A zůstal, průměrný jas a velké plochy rozmazání nemění.
+Změnila se část D. Rozmazání vynásobí spektrum Gaussem, který k vysokým frekvencím klesá k nule, takže hvězda slábne dřív a tmavý okraj E začíná blíž ke středu. Střed A zůstal, průměrný jas a velké plochy rozmazání nemění.
 </details>
 
 </details>
@@ -1729,7 +1729,7 @@ Síťka má frekvenci $1 / 4.2 \approx 0.238$ periody na pixel, těsně pod Nyqu
 
 <details><summary>📖 Jak číst zónovou desku</summary>
 
-Zónová deska, druhá volba v nabídce `obrázek`, je $\frac{1}{2} + \frac{1}{2}\cos(\pi r^2 / N)$, kruhy, které od středu houstnou: ve vzdálenosti $r$ pixelů od středu mají frekvenci $r / N$ period na pixel. Každé místo desky tak patří jedné frekvenci a deska je obrázek a zároveň mapa svého spektra. Uprostřed je frekvence 0, ve středu okraje, $r = N / 2$, Nyquistova mez.
+Zónová deska (*zone plate*), druhá volba v nabídce `obrázek`, je $\frac{1}{2} + \frac{1}{2}\cos(\pi r^2 / N)$, kruhy, které od středu houstnou: ve vzdálenosti $r$ pixelů od středu mají frekvenci $r / N$ period na pixel. Každé místo desky tak patří jedné frekvenci a deska je obrázek a zároveň mapa svého spektra. Uprostřed je frekvence 0, ve středu okraje, $r = N / 2$, Nyquistova mez.
 
 - **Vlevo**, celá deska 512 × 512. Kruhy jsou správně skoro až k okrajům. Jen u okrajů a v rozích jsou slabé falešné oblouky: frekvence tam mez dosáhne, v rozích ji přesáhne.
 - **Uprostřed**, každý $k$-tý pixel. Malý obrázek má mez $k$-krát nižší, $0.5 / k$ periody na původní pixel, a deska ji překročí už $N / (2k)$ pixelů od středu. Dál se kruhy přeloží na nízké frekvence. Kde frekvence desky dosáhne celé vzorkovací frekvence, $1 / k$, trefí vzorky vlnu pokaždé ve stejné fázi a vidí konstantu. Tam vznikne falešný střed s vlastními kruhy, každých $N / k$ původních pixelů. Jsou to kopie spektra, tady vidět přímo, protože poloha na desce je frekvence.
@@ -1853,7 +1853,7 @@ md(r"""
 
 <details><summary>🎯 Bonusové úkoly</summary>
 
-1. **Vrubový filtr** (*notch filter*). Přičtěte k fotce vlnu z kernelu "Wave" jako pravidelné rušení. Najděte ve spektru její dva body, vynulujte je a fotku transformujte zpátky.
+1. **Notch filtr.** Přičtěte k fotce vlnu z kernelu "Wave" jako pravidelné rušení. Najděte ve spektru její dva body, vynulujte je a fotku transformujte zpátky.
 2. **Okraje bez dlaždice.** Rozšiřte kanál před `filter_fft` o odraz okrajů, `np.pad(channel, r, mode="reflect")` s `r` kolem $4\sigma$, a výsledek ořízněte. Porovnejte okraje rozmazané fotky s těmi původními.
 3. **Odhad délky rozmazání.** Box rozmazání délky $L$ má ve spektru nuly na frekvencích $k / L$. Zobrazte spektrum fotky `car_motion`, najděte ve směru pohybu první tmavý pruh a z jeho polohy odhadněte `length`.
 4. **Zostřující maska.** Porovnejte Wienera na `astronaut_blur` s fotkou plus dvakrát rozdíl fotky a jejího rozmazání. Co zvládne jedno a co druhé?

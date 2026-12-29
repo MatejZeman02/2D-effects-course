@@ -248,7 +248,7 @@ def local_tonemap(hdr):
     L = log_luminance(hdr)
     base = blur(L[..., None], 16)[..., 0]
     logs = [(L, "tonemapper křivka pro celý obrázek"),
-            (nb.BETA * base + (L - base), "základ a detail: svatozář kolem lamp"),
+            (nb.BETA * base + (L - base), "základ a detail: halo kolem lamp"),
             (local_laplacian(L, nb.SIGMA_R, nb.ALPHA, nb.BETA), "lokální Laplaceův filtr")]
     crop = (slice(330, 427), slice(110, 330))
     fig, axes = plt.subplots(1, 3, figsize=(15, 2.5), gridspec_kw={"wspace": 0.03})

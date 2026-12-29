@@ -876,7 +876,7 @@ md(r"""
 | `uniform float own[4]` | matice 2 × 2 jako mřížka políček pod buňkou, čtená po řádcích | 2 |
 | `hint_range(1, 9, 2)` | posuvník od 1 do 9 po krocích 2 | 2 |
 | `kernel`, `image`, `params:`, `dst[pixel] = v` | celý kernel místo funkce `pixel`, s obrázky a parametry | nepovinné |
-| `shared`, `barrier()`, `local_id`, `group_id` | sdílená paměť skupiny vláken, čekání na celou skupinu a čísla vlákna a skupiny | nepovinné |
+| `shared`, `barrier()`, `local_id`, `group_id` | sdílená paměť skupiny vláken (*workgroup*), čekání na celou skupinu a čísla vlákna a skupiny | nepovinné |
 
 **Python a NumPy**
 
@@ -1595,14 +1595,14 @@ print(f"first pass, plain:   {plain.gpu_ms:8.3f} ms")
 print(f"first pass, shared:  {shared.gpu_ms:8.3f} ms")
 ```
 
-Zkuste měření s `sigma` 1, 3 a 8 v obou kernelech. Sdílená paměť se vyplatí, když vlákna čtou hodně stejných pixelů a čtení je drahé: velký poloměr a převod ze sRGB u každého čtení. Kernel se sdílenou pamětí čte a převádí každý pixel nanejvýš dvakrát, ať je poloměr jakýkoli, a jeho čas skoro neroste. Při malém poloměru je rozdíl malý, protože GPU drží nedávno čtené pixely ve vyrovnávací paměti samo, a načtení do sdílené paměti a čekání na `barrier()` něco stojí. Velikost sdíleného pole musí být známá při překladu, a poloměr je proto omezený konstantou `R_MAX`.
+Zkuste měření s `sigma` 1, 3 a 8 v obou kernelech. Sdílená paměť se vyplatí, když vlákna čtou hodně stejných pixelů a čtení je drahé: velký poloměr a převod ze sRGB u každého čtení. Kernel se sdílenou pamětí čte a převádí každý pixel nanejvýš dvakrát, ať je poloměr jakýkoli, a jeho čas skoro neroste. Při malém poloměru je rozdíl malý, protože GPU drží nedávno čtené pixely v cache samo, a načtení do sdílené paměti a čekání na `barrier()` něco stojí. Velikost sdíleného pole musí být známá při překladu, a poloměr je proto omezený konstantou `R_MAX`.
 </details>
 
 <details><summary>📖 Druhá derivace a Laplaceův operátor</summary>
 
 Sobel měří první derivaci, strmost. Hrana je tam, kde je strmost největší, a v tom místě má **druhá derivace** nulu a mění znaménko: na tmavé straně hrany je kladná, na světlé záporná.
 
-@img(second_derivative.png, 900, Měkká hrana vzorkovaná po pixelech, její první derivace s vrcholem na hraně, druhá derivace s průchodem nulou na hraně a hrana minus druhá derivace se zákmity na obou stranách)
+@img(second_derivative.png, 900, Měkká hrana vzorkovaná po pixelech, její první derivace s vrcholem na hraně, druhá derivace s průchodem nulou na hraně a hrana minus druhá derivace s překmity na obou stranách)
 
 Jádro pro druhou derivaci dá Taylorův rozvoj. Pro souseda ve vzdálenosti $h$ na obě strany:
 
@@ -1622,7 +1622,7 @@ Jádro hran `-1 -1 / -1 8` z mřížky v úkolu 2 je záporný Laplace, který b
 
 $$\begin{pmatrix} 0 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 0 \end{pmatrix} - \begin{pmatrix} 0 & 1 & 0 \\ 1 & -4 & 1 \\ 0 & 1 & 0 \end{pmatrix} = \begin{pmatrix} 0 & -1 & 0 \\ -1 & 5 & -1 \\ 0 & -1 & 0 \end{pmatrix}$$
 
-Odečtení druhé derivace hranu zostří: na tmavé straně je $f''$ kladná a pixel ztmavne, na světlé je záporná a pixel zesvětlí. Na obrázku vpravo je to zákmit na obou stranách hrany.
+Odečtení druhé derivace hranu zostří: na tmavé straně je $f''$ kladná a pixel ztmavne, na světlé je záporná a pixel zesvětlí. Na obrázku vpravo je to překmit (*overshoot*) na obou stranách hrany.
 
 Druhá derivace ale zesílí nejvíc ty nejjemnější detaily. Vlna $\cos \omega x$ vyjde z jádra $(1\;\,{-2}\;\,1)$ jako $-4\sin^2(\omega / 2)\,\cos\omega x$, tedy vynásobená číslem, které roste s frekvencí. Nejvíc tedy zesílí šum, a proto se Laplace počítá z rozmazaného obrázku (*Laplacian of Gaussian*, LoG).
 
@@ -1647,9 +1647,9 @@ Vlevo je Laplace z nepovinné sekce, vpravo divergence pole, $\partial G_x / \pa
 
 ### Hrany v každém měřítku: Laplaceova pyramida
 
-Obrázek minus jeho rozmazaná a zmenšená kopie, zase zvětšená, nechá jen detaily mezi dvěma velikostmi, jako Laplace rozmazaného obrázku (LoG) z nepovinné sekce. Totéž na zmenšeném obrázku dá další, hrubší patro. **Laplaceova pyramida** tak rozloží fotku na hrany po oktávách: v prvním patře zrno dřeva, v posledních obrys hrnku. Sečtená patra dají přesně původní fotku, a úprava po patrech proto nic neztratí. Zesílené jedno patro zvýrazní detail jedné velikosti. Dva obrázky spojené po patrech, každé s maskou rozmazanou na jeho měřítko, na sebe navážou bez švu.
+Obrázek minus jeho rozmazaná a zmenšená kopie, zase zvětšená, nechá jen detaily mezi dvěma velikostmi, jako Laplace rozmazaného obrázku (LoG) z nepovinné sekce. Totéž na zmenšeném obrázku dá další, hrubší úroveň. **Laplaceova pyramida** tak rozloží fotku na hrany po oktávách: v první úrovni zrno dřeva, v posledních obrys hrnku. Sečtené úrovně dají přesně původní fotku, a úprava po úrovních proto nic neztratí. Zesílená jedna úroveň zvýrazní detail jedné velikosti. Dva obrázky spojené po úrovních, každé s maskou rozmazanou na jeho měřítko, na sebe navážou bez švu.
 
-@img(gradient_pyramid.png, 900, Laplaceova pyramida fotky kávy, čtyři patra hran od jemného zrna dřeva po obrys hrnku a malý rozmazaný zbytek)
+@img(gradient_pyramid.png, 900, Laplaceova pyramida fotky kávy, čtyři úrovně hran od jemného zrna dřeva po obrys hrnku a malý rozmazaný zbytek)
 
 ### Pole směrů
 

@@ -796,7 +796,7 @@ Voroného šum jde sčítat v oktávách stejně jako value noise ve fBm. Souče
 md(r"""
 ## 4. Krajina
 
-fBm je výšková mapa a gradientní mapa z lekce 1 z ní udělá krajinu. Barvy $C_i$ jsou zarážky ve výškách $a_i$ nad hladinou moře `sea` a míchají se v OKLabu:
+fBm je výšková mapa a gradientní mapa z lekce 1 z ní udělá krajinu. Barvy $C_i$ jsou color stopy ve výškách $a_i$ nad hladinou moře `sea` a míchají se v OKLabu:
 
 @img(terrain_stops.png, 900, Barvy krajiny podle výšky nad hladinou moře, od hluboké vody po sníh)
 
@@ -804,16 +804,16 @@ Kernel má výšky zarážek v poli `STOP_AT` a jejich barvy v OKLabu v poli `ST
 
 ### 🎯 Úkol 4: barvy krajiny
 
-Napište `terrain_colour(h)`, barvu výšky `h` v OKLabu. Pro $t = h - \mathit{sea}$ mezi zarážkami $a_{i-1}$ a $a_i$ je
+Napište `terrain_colour(h)`, barvu výšky `h` v OKLabu. Pro $t = h - \mathit{sea}$ mezi color stopy $a_{i-1}$ a $a_i$ je
 
 $$C(t) = \mathrm{mix}\Bigl(C_{i-1},\; C_i,\; \frac{t - a_{i-1}}{a_i - a_{i-1}}\Bigr)$$
 
-Pod první zarážkou je barva první, nad poslední barva poslední.
+Pod prvním color stopem je barva první, nad posledním barva poslední.
 
 <details><summary>💡 Nápověda</summary>
 
 1. Zlomek ze vzorce spočítejte pro každý úsek a omezte ho `clamp`: pod úsekem dá 0, nad ním 1.
-2. Začněte barvou první zarážky a v cyklu přes úseky ji smíchejte s barvou zarážky `i` podle toho zlomku. Proč to dá správnou barvu i pro `t` vysoko nad úsekem?
+2. Začněte barvou prvního color stopu a v cyklu přes úseky ji smíchejte s barvou color stopu `i` podle toho zlomku. Proč to dá správnou barvu i pro `t` vysoko nad úsekem?
 </details>
 
 <details><summary>🔑 Řešení</summary>
@@ -877,7 +877,7 @@ Barva se násobí jasem před zakódováním do sRGB, protože světlo se sčít
 md(r"""
 ## 5. Do Krity
 
-Krita pouští filtry v NumPy, takže generátor je níže přepsaný do NumPy. Spusťte obě buňky. První obsahuje převody barev z úvodní lekce, hash a zarážky, druhá šum a `apply`.
+Krita pouští filtry v NumPy, takže generátor je níže přepsaný do NumPy. Spusťte obě buňky. První obsahuje převody barev z úvodní lekce, hash a color stopy, druhá šum a `apply`.
 """)
 
 code(HELPERS_NP)
@@ -892,7 +892,7 @@ Kernel počítá jeden pixel, NumPy celé pole najednou. Tím se liší hlavně 
 | `vec2 p = (vec2(at) + 0.5) / scale` | řádek `x` tvaru (1, šířka) a sloupec `y` tvaru (výška, 1), NumPy z nich sám rozšíří pole (výška, šířka) (*broadcasting*) |
 | `uint` | `np.uint32`, násobení přeteče stejně, takže hash vyjde stejně |
 | `random1(cell + ivec2(1, 0))` | `random1(cx + 1, cy)`, pravý horní roh všech pixelů najednou |
-| cyklus přes zarážky v `terrain_colour` | `np.interp` po složkách OKLabu, jako v lekci 1 |
+| cyklus přes color stopy v `terrain_colour` | `np.interp` po složkách OKLabu, jako v lekci 1 |
 | výšky čtyř sousedů, protože vlákno nevidí výsledky ostatních | `np.gradient` z celé výškové mapy |
 | `normalize(n)`, `dot(n, l)` | dělení `np.linalg.norm(n, axis=-1, keepdims=True)`, `n @ l` |
 

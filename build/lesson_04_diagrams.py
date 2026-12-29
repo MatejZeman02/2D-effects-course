@@ -218,7 +218,7 @@ def spectrum_anatomy():
     ray = np.radians(34)
     callout(ax, "C  paprsek: dlouhá rovná\nhrana, kolmo na ni", (c - 120 * np.cos(ray), c - 120 * np.sin(ray)),
             (15, c - 200), red)
-    callout(ax, "D  dohasínání: čím jemnější\ndetail, tím slabší vlna", (c - 70, c + 70), (12, c + 150), green)
+    callout(ax, "D  falloff: čím jemnější\ndetail, tím slabší vlna", (c - 70, c + 70), (12, c + 150), green)
     callout(ax, "E  okraj: šum a zaokrouhlení,\nrovné dno bez struktury", (n - 20, n - 20), (c + 25, n - 60), GREY)
     ax.set_title("spektrum, log |F|", fontsize=11)
 
@@ -229,7 +229,7 @@ def spectrum_anatomy():
     ax.set_title("spektrum s Hannovým oknem", fontsize=11)
 
     for col, (L, name, note, colour) in enumerate(((astro, "fotka", "stejná hvězda:\nA, D a E jako u Lenny", GREY),
-                                                   (brick, "cihly", "F  body a vějíře:\nopakovaný vzor", green))):
+                                                   (brick, "cihly", "F  body a pruhy:\nopakovaný vzor", green))):
         ax = fig.add_subplot(grid[1, col])
         ax.imshow(stretched_spectrum(L, window=True), cmap="gray")
         bare(ax)
