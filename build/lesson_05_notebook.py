@@ -1079,7 +1079,7 @@ md(r"""
 md(r"""
 ## Cíl lekce
 
-Cíl je jeden kernel se čtyřmi styly. Předpona parametru říká, kterého stylu se týká: `line_` platí pro `Toon` a `Ink`, `toon_` jen pro `Toon`, `hatching_` pro `Hatching` a `halftone_` pro `Halftone`. Aby se posuvníky hýbaly plynule, počítá cíl rozmazání a průměrování barvy z méně bodů, než budete číst vy, takže vypadá skoro stejně jako filtr z lekce, ale kód je jiný.
+Cíl je jeden kernel se čtyřmi styly. Předpona parametru říká, kterého stylu se týká: `line_` platí pro `Toon` a `Ink`, `toon_` jen pro `Toon`, `hatching_` pro `Hatching` a `halftone_` pro `Halftone`. Aby se slidery hýbaly plynule, počítá cíl rozmazání a průměrování barvy z méně bodů, než budete číst vy, takže vypadá skoro stejně jako filtr z lekce, ale kód je jiný.
 """)
 
 code(GOAL, hidden=True)
@@ -1286,7 +1286,7 @@ Napište kernel podle vzorců výše.
 code(XDOG, solve=[(XDOG_STUB, SOLUTION_XDOG)])
 
 md(r"""
-Vrstva `XDoG` má vypadat jako levý horní obrázek s výchozími hodnotami, ostatní ukazují, co dělají posuvníky.
+Vrstva `XDoG` má vypadat jako levý horní obrázek s výchozími hodnotami, ostatní ukazují, co dělají slidery.
 
 @img(xdog_params.png, 900, Šest variant kresby tuší s kočkou s různými hodnotami sigma, p, epsilon a phi)
 
@@ -1578,7 +1578,7 @@ md(r"""
 
 @img(hatch_layers.png, 1000, Jedna vrstva tahů pod prahem světlosti dává ostré skvrny, čtyři otočené vrstvy tahů dají plynulé stínování a obrysy z XDoG kresbě tvar)
 
-Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `Anisotropic` čte `Flow` v sekci 6: řádek `image strokes: readonly`, `strokes=hatch_strokes` na prvním řádku buňky a `halo=0`. Třetí vstup jsou čáry tuší z vrstvy `XDoG` ze sekce 2, `lines=XDoG`. Posuvník `pen` vybírá kanál, tedy texturu.
+Čáry nepočítá vzorec, kreslila je ruka. Kernel čte **texturu tahů**, obrázek 512 × 512 s ručně kreslenými čarami, a opakuje ho přes celou fotku. Soubor `imgs/5/hatch_strokes.png` má tři takové textury, v každém kanálu jednu, a první buňka lekce ho otevřela jako vrstvu `hatch_strokes`. Kernel ji čte jako druhý vstup, stejně jako `Anisotropic` čte `Flow` v sekci 6: řádek `image strokes: readonly`, `strokes=hatch_strokes` na prvním řádku buňky a `halo=0`. Třetí vstup jsou čáry tuší z vrstvy `XDoG` ze sekce 2, `lines=XDoG`. Slider `pen` vybírá kanál, tedy texturu.
 
 Pro vrstvu $i = 0, 1, 2, 3$ kernel udělá tři věci. Tón $L$ je světlost OKLab rozmazaná Gaussem o 2 pixelech, aby inkoust neblikal se zrnem fotky. Vrstva začíná na světlosti $T_i = \text{lightest} - B\,i$, kde $B$ je pásmo tónů jedné vrstvy, a její síla roste od 0 do 1:
 
@@ -1594,7 +1594,7 @@ $$\text{papír} = \text{lines} \cdot \prod_{i=0}^{3} (1 - \text{ink}_i)$$
 
 Šrafy samy kreslí jen tóny a kočku by v nich oko hledalo. Tvar jí dají až obrysy.
 
-Kernel je hotový. Zkuste posuvníky, tři textury v `pen` a přepínač `under`: `Photo` vezme pod čáry polovinu barvy fotky.
+Kernel je hotový. Zkuste slidery, tři textury v `pen` a přepínač `under`: `Photo` vezme pod čáry polovinu barvy fotky.
 
 <details><summary>📖 Odkud je to</summary>
 

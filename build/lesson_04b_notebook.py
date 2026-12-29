@@ -429,7 +429,7 @@ Spusťte buňku. Otevře plátno velké jako fotka a naimportuje astronauta z le
 
 <details><summary>📖 Poznámka k notebooku</summary>
 
-Je nepovinný a navazuje na sekce 1 a 2 lekce 4. Má dva krátké úkoly, kernel v Sáře a funkci v NumPy. Kód interaktivních obrázků je schovaný, stačí hýbat nabídkami a posuvníky.
+Je nepovinný a navazuje na sekce 1 a 2 lekce 4. Má dva krátké úkoly, kernel v Sáře a funkci v NumPy. Kód interaktivních obrázků je schovaný, stačí hýbat nabídkami a slidery.
 </details>
 """)
 
@@ -477,7 +477,7 @@ md(r"""
 md(r"""
 ## Jak byste to udělali?
 
-Posuvníkem `theta` v kernelu `Hue` níže se barvy fotky otáčejí dokola: oranžový skafandr zezelená, pak zmodrá a vrátí se. Jak byste takové otočení odstínů spočítali?
+Sliderem `theta` v kernelu `Hue` níže se barvy fotky otáčejí dokola: oranžový skafandr zezelená, pak zmodrá a vrátí se. Jak byste takové otočení odstínů spočítali?
 
 <details><summary>💭 Nápady</summary>
 
@@ -582,7 +582,7 @@ Nedokončený kernel vrátí fotku beze změny.
 
 <details><summary>💡 Nápověda</summary>
 
-1. Šipku $s \cdot e^{i\theta}$ si uložte do `vec2 w`: `s * vec2(cos(...), sin(...))`. Posuvník `theta` je ve stupních, `radians` ho převede.
+1. Šipku $s \cdot e^{i\theta}$ si uložte do `vec2 w`: `s * vec2(cos(...), sin(...))`. Slider `theta` je ve stupních, `radians` ho převede.
 2. Součin napište po složkách jako `vec2(reálná část, imaginární část)`, s `z.x`, `z.y`, `w.x` a `w.y`. Swizzle funguje i pro zápis, `lab.yz = ...`.
 </details>
 
@@ -595,7 +595,7 @@ Nedokončený kernel vrátí fotku beze změny.
 code(HUE, solve=[(HUE_STUB, SOLUTION_HUE)])
 
 md(rf"""
-Buňka otočí odstíny fotky stejně v NumPy a zapíše je do vrstvy `Hue NumPy`. Vypadá stejně jako `Hue` s posuvníky ve výchozím stavu, $\theta = {THETA:g}°$ a $s = {STRETCH:g}$.
+Buňka otočí odstíny fotky stejně v NumPy a zapíše je do vrstvy `Hue NumPy`. Vypadá stejně jako `Hue` se slidery ve výchozím stavu, $\theta = {THETA:g}°$ a $s = {STRETCH:g}$.
 """)
 
 code(f"""
@@ -716,7 +716,7 @@ md(r"""
 
 <details><summary>📖 Nápady na semestrální práci</summary>
 
-- Filtr barevného ladění: posuvníky pro otočení odstínu, sytost a tónování a tlačítko vyvážení bílé.
+- Filtr barevného ladění: slidery pro otočení odstínu, sytost a tónování a tlačítko vyvážení bílé.
 - Malba podél hran: štětce natočené podle průměrného $g^2$.
 
 </details>

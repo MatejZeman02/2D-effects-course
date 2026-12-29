@@ -615,7 +615,7 @@ CAPTIONS = {
     "bod": "Jediný bod obsahuje všechny frekvence stejně silně, spektrum je konstanta. Je to opak konstanty: "
            "co je v obrázku úzké, je ve spektru široké.",
     "kosinusovka": "Jedna vlna dá ve spektru <b>dva</b> body souměrně kolem středu, a k tomu DC složku, protože "
-                   "vlna jde od 0 do 1 kolem šedé. Posuvník zvyšuje frekvenci a body se vzdalují od středu.",
+                   "vlna jde od 0 do 1 kolem šedé. Slider zvyšuje frekvenci a body se vzdalují od středu.",
     "šikmá kosinusovka": "Body leží ve směru, ve kterém se vlna mění, tedy <b>kolmo na pruhy</b>.",
     "dvě blízké kosinusovky": "Blízké frekvence dají rázy (sekce 1). Ve spektru jsou to dva blízké "
                               "páry bodů, v obrázku moiré.",
@@ -983,7 +983,7 @@ Spusťte obě buňky. První otevře v Sáře nový dokument s plátnem 512 × 5
 
 <details><summary>📖 K čemu jsou fotky a schovaný kód</summary>
 
-Fotka `astronaut_blur.png` je ostrá fotka `astronaut.png` rozmazaná Gaussem a `car_blur.png` je rozmazaná fotka aut na silnici, ve které nejde přečíst značka předního auta. Cílem je přečíst ji zase. Interaktivní obrázky mají kód schovaný: stačí buňku spustit a hýbat nabídkami a posuvníky nad obrázkem. Kdo chce vědět, jak se kreslí, buňku si rozbalí.
+Fotka `astronaut_blur.png` je ostrá fotka `astronaut.png` rozmazaná Gaussem a `car_blur.png` je rozmazaná fotka aut na silnici, ve které nejde přečíst značka předního auta. Cílem je přečíst ji zase. Interaktivní obrázky mají kód schovaný: stačí buňku spustit a hýbat nabídkami a slidery nad obrázkem. Kdo chce vědět, jak se kreslí, buňku si rozbalí.
 </details>
 """)
 
@@ -1092,11 +1092,11 @@ md(r"""
 
 Rozmazání je pro každý pixel vážený součet jeho okolí a takový součet se těžko vrací. Potřebujeme zápis obrázku, ve kterém je rozmazání jednoduché. Takový zápis je součet **vln**, obrázků s průběhem kosinu. Vlna má **frekvenci** $(u, v)$: na šířku obrázku se do ní vejde $u$ period a na výšku $v$ period. Kromě frekvence má **amplitudu**, jak je silná, a **fázi**, o kolik je posunutá. **Fourierova transformace** k obrázku najde právě ty vlny, ze kterých se skládá. Je to tatáž informace, jen jinak zapsaná: převod nic neztratí a zpětná transformace vrátí původní obrázek přesně.
 
-Obrázek níže skládá fotku z několika jejích vln, rozdělených podle frekvence do tří pásem: **nízké** (modře), **střední** (oranžově) a **vysoké** (zeleně). Z každého pásma se berou jen ty nejsilnější. Posouvejte posuvník `vln v pásmu` doprava a sledujte, co které pásmo do součtu přidá a kde jeho vlny leží ve spektru vlevo.
+Obrázek níže skládá fotku z několika jejích vln, rozdělených podle frekvence do tří pásem: **nízké** (modře), **střední** (oranžově) a **vysoké** (zeleně). Z každého pásma se berou jen ty nejsilnější. Posouvejte slider `vln v pásmu` doprava a sledujte, co které pásmo do součtu přidá a kde jeho vlny leží ve spektru vlevo.
 
 <details><summary>📖 Co v obrázku ukazují rozlišení a pásma</summary>
 
-Pásma jsou dělená podle vzdálenosti od středu spektra: nízké do 6 period na obrázek, střední do 24. Obrázek začíná v rozlišení 64 × 64. Spektrum má stejně koeficientů jako obrázek pixelů, takže je vidět celé a každá vlna v něm je jeden čtvereček. Vysoké vlny jsou pruhy široké pixel nebo dva, jemnější obrázek neunese. Na konci posuvníku jsou všechny vlny a součet je původní obrázek. V nabídce `rozlišení` je i 256 × 256, kde je vln šestnáctkrát víc a ve spektru je vidět jen jeho střed. První vybrané vlny bývají svislé nebo vodorovné pruhy. Patří ke kříži ve spektru, o kterém je otázka v sekci 2.
+Pásma jsou dělená podle vzdálenosti od středu spektra: nízké do 6 period na obrázek, střední do 24. Obrázek začíná v rozlišení 64 × 64. Spektrum má stejně koeficientů jako obrázek pixelů, takže je vidět celé a každá vlna v něm je jeden čtvereček. Vysoké vlny jsou pruhy široké pixel nebo dva, jemnější obrázek neunese. Na konci slideru jsou všechny vlny a součet je původní obrázek. V nabídce `rozlišení` je i 256 × 256, kde je vln šestnáctkrát víc a ve spektru je vidět jen jeho střed. První vybrané vlny bývají svislé nebo vodorovné pruhy. Patří ke kříži ve spektru, o kterém je otázka v sekci 2.
 </details>
 """)
 
@@ -1119,13 +1119,13 @@ Podle Eulerova vzorce je $e^{-i\varphi} = \cos\varphi - i \sin\varphi$, takže s
 
 Obrázek $f(x, y)$, hodnoty pixelů, je **prostorová oblast**. Komplexní čísla $F(u, v)$ jsou **frekvenční oblast**. Obrázek amplitud $|F|$ pro všechny frekvence je **spektrum**.
 
-Kernel níže nakreslí do Sáry jednu vlnu. Posuvníky `u` a `v` mění frekvenci, `phase` fázi.
+Kernel níže nakreslí do Sáry jednu vlnu. Slidery `u` a `v` mění frekvenci, `phase` fázi.
 """)
 
 code(WAVE)
 
 md(r"""
-Vlna z kernelu je ve spektru jeden bod $(u, v)$ s komplexní hodnotou $c = F(u, v)$, a k němu dvojče v $(-u, -v)$ s hodnotou komplexně sdruženou. Obrázek pod touto buňkou se překreslí, když pohnete posuvníky kernelu: vlevo je vektor $(u, v)$ v rovině spektra, uprostřed $c$ v komplexní rovině a vpravo řez vlnou kolmo na pruhy.
+Vlna z kernelu je ve spektru jeden bod $(u, v)$ s komplexní hodnotou $c = F(u, v)$, a k němu dvojče v $(-u, -v)$ s hodnotou komplexně sdruženou. Obrázek pod touto buňkou se překreslí, když pohnete slidery kernelu: vlevo je vektor $(u, v)$ v rovině spektra, uprostřed $c$ v komplexní rovině a vpravo řez vlnou kolmo na pruhy.
 
 <details><summary>📖 Jak z bodu spektra přečíst vlnu</summary>
 
@@ -1187,7 +1187,7 @@ s nulovou frekvencí uprostřed. Buňka pod funkcí ji vyzkouší na vrstvě `Wa
 code(SPECTRUM_GIVEN + "\n\n\n" + WAVE_SPECTRUM, solve=[(SPECTRUM_GIVEN, SOLUTION_SPECTRUM)])
 
 md(r"""
-Spektrum vlny jsou tři světlé pixely, v Sáře si střed vrstvy `Wave spectrum` přibližte. Prostřední je nulová frekvence, průměrný jas vlny, a dva další leží souměrně kolem středu, $u$ pixelů vodorovně a $v$ svisle. Posuňte posuvníky `u` a `v`, spusťte buňku znovu a body se posunou. Posuvník `phase` vlnu posune, ale spektrum nezmění.
+Spektrum vlny jsou tři světlé pixely, v Sáře si střed vrstvy `Wave spectrum` přibližte. Prostřední je nulová frekvence, průměrný jas vlny, a dva další leží souměrně kolem středu, $u$ pixelů vodorovně a $v$ svisle. Posuňte slidery `u` a `v`, spusťte buňku znovu a body se posunou. Slider `phase` vlnu posune, ale spektrum nezmění.
 
 <details><summary>❓ Otázka: proč má vlna ve spektru dva body?</summary>
 
@@ -1209,7 +1209,7 @@ doc.new_layer("Spectrum", spectrum(np.fft.fft2(L))).show()
 """)
 
 md(r"""
-Spektrum je komplexní a kreslit se dá po částech. Obrázek níže ukazuje všechny vedle sebe, vlevo nahoře je vždy obrázek, ze kterého spektrum vzniklo. Při posunu 0 má kosinusovka spektrum jen reálné a sinusovka kromě DC složky jen imaginární. Posuvník `posun` posune obrázek doprava a reálná a imaginární část se přelévají jedna do druhé. U fotky jsou reálná i imaginární část změť znamének a čitelná je jen amplituda. Proto se jako spektrum obvykle kreslí amplituda.
+Spektrum je komplexní a kreslit se dá po částech. Obrázek níže ukazuje všechny vedle sebe, vlevo nahoře je vždy obrázek, ze kterého spektrum vzniklo. Při posunu 0 má kosinusovka spektrum jen reálné a sinusovka kromě DC složky jen imaginární. Slider `posun` posune obrázek doprava a reálná a imaginární část se přelévají jedna do druhé. U fotky jsou reálná i imaginární část změť znamének a čitelná je jen amplituda. Proto se jako spektrum obvykle kreslí amplituda.
 
 <details><summary>📖 Co jednotlivé části spektra znamenají</summary>
 
@@ -1232,7 +1232,7 @@ md(r"""
 - **Směr:** pruhy a hrany dají ve spektru body nebo čáru **kolmo** na sebe. Svislá hrana se mění podél $x$, a tak dá vodorovnou čáru.
 - **Souměrnost:** spektrum je souměrné podle středu a jedna kosinusovka dá dva body.
 
-Obrázek níže ukazuje dvojice obrázek a spektrum. Vyberte obrázek v nabídce a posuvníkem `velikost` ho zužujte a rozšiřujte. Konstanta, bod, hrana a fotky žádnou velikost nemají a posuvník je nemění. Graf vpravo je vodorovný řez spektrem přes střed, v logaritmu. Pod obrázkem je vysvětlení dvojice.
+Obrázek níže ukazuje dvojice obrázek a spektrum. Vyberte obrázek v nabídce a sliderem `velikost` ho zužujte a rozšiřujte. Konstanta, bod, hrana a fotky žádnou velikost nemají a slider je nemění. Graf vpravo je vodorovný řez spektrem přes střed, v logaritmu. Pod obrázkem je vysvětlení dvojice.
 """)
 
 code(SPECTRA, hidden=True)
@@ -1350,7 +1350,7 @@ Změnila se část D. Rozmazání vynásobí spektrum Gaussem, který k vysokým
 
 <details><summary>📖 Spektrum šumu</summary>
 
-**Bílý šum** je obrázek, ve kterém je každý pixel náhodný a na sousedech nezávislý. V průměru má všechny frekvence stejně silné, a jméno má po bílém světle, které také obsahuje všechny barvy. Spektrum jednoho konkrétního šumu ale rovné není. Každý koeficient je zase náhodné číslo: amplituda kolísá kolem společného průměru a fáze je úplně náhodná. Spektrum bílého šumu tak vypadá jako další bílý šum, zrnitá plocha bez středu, kříže i paprsků. Vybočuje jen DC složka uprostřed. Rovnou plochu ukáže teprve průměr, buď přes mnoho různých šumů, posuvník `průměr přes`, nebo přes kružnice kolem středu, graf vpravo.
+**Bílý šum** je obrázek, ve kterém je každý pixel náhodný a na sousedech nezávislý. V průměru má všechny frekvence stejně silné, a jméno má po bílém světle, které také obsahuje všechny barvy. Spektrum jednoho konkrétního šumu ale rovné není. Každý koeficient je zase náhodné číslo: amplituda kolísá kolem společného průměru a fáze je úplně náhodná. Spektrum bílého šumu tak vypadá jako další bílý šum, zrnitá plocha bez středu, kříže i paprsků. Vybočuje jen DC složka uprostřed. Rovnou plochu ukáže teprve průměr, buď přes mnoho různých šumů, slider `průměr přes`, nebo přes kružnice kolem středu, graf vpravo.
 
 Šum dostane „barvu“, když se jeho spektrum vynásobí maskou $1 / f^\beta$, kde $f$ je vzdálenost od středu. Tak vznikl růžový a hnědý šum v obrázku pod touto částí. V nabídce je i Voroného šum z lekce 2 a Perlinův šum, gradientní šum. Graf má obě osy v logaritmu, a $1 / f^\beta$ je v něm přímka se sklonem $-\beta$. Šedá čára je pro srovnání fotka astronautky.
 
@@ -1370,7 +1370,7 @@ Násobení bílého šumu maskou $1 / f^\beta$ se říká **spektrální syntéz
 
 $$\log_2(\text{gain}) - 1$$
 
-S `gain` 0.5 z lekce 2 je to $-2$: terén je hladší než hnědý šum i než fotka. Sklon fotek, zhruba $-1.5$, dá `gain` asi 0.7. Vyzkoušejte to posuvníky `oktávy` a `gain` u Perlinova a Voroného šumu v obrázku níže.
+S `gain` 0.5 z lekce 2 je to $-2$: terén je hladší než hnědý šum i než fotka. Sklon fotek, zhruba $-1.5$, dá `gain` asi 0.7. Vyzkoušejte to slidery `oktávy` a `gain` u Perlinova a Voroného šumu v obrázku níže.
 </details>
 """)
 
@@ -1452,7 +1452,7 @@ $$g = \mathcal{F}^{-1}\bigl\{\mathcal{F}\{f\} \cdot H\bigr\}$$
 code(FILTER_GIVEN, solve=[(FILTER_GIVEN, SOLUTION_FILTER)])
 
 md(r"""
-Buňka rozmaže fotku přes spektrum a zapíše ji do vrstvy `Blur FFT`, která má vypadat jako `Blur GPU`. Pokud jste posuvníkem kernelu hýbali, nastavte `sigma` v buňce na jeho hodnotu.
+Buňka rozmaže fotku přes spektrum a zapíše ji do vrstvy `Blur FFT`, která má vypadat jako `Blur GPU`. Pokud jste sliderem kernelu hýbali, nastavte `sigma` v buňce na jeho hodnotu.
 """)
 
 code("""
@@ -1584,7 +1584,7 @@ S malým $K$ je filtr blízko dělení $1 / H$: vrací i vysoké frekvence, kde 
 
 Skutečný problém: při focení za šera se fotoaparát zachvěje a celý snímek se rozmaže po úsečce. Takové rozmazání má jádro, úsečku délky `length` pod úhlem `angle`, a jeho $H$ je sinc podél směru pohybu: klesá, mění znaménko a má nuly. Funkce `motion_filter` ho spočítá, je hotová a vy ji jen použijete. Wienerův filtr z úkolu 3 funguje beze změny, dostane jiné $H$.
 
-Fotka `car_motion.png` je fotka `car` rozmazaná po úsečce dlouhé 15 pixelů pod úhlem 12°, s malým šumem snímače a zaokrouhlením do osmi bitů. Značku přečíst nejde. Buňka ji načte, nastaví filtr a posuvníky `length` a `angle` hledají rozmazání, `noise` je odmocnina z $K$.
+Fotka `car_motion.png` je fotka `car` rozmazaná po úsečce dlouhé 15 pixelů pod úhlem 12°, s malým šumem snímače a zaokrouhlením do osmi bitů. Značku přečíst nejde. Buňka ji načte, nastaví filtr a slidery `length` a `angle` hledají rozmazání, `noise` je odmocnina z $K$.
 """)
 
 code(MOTION_NP)
@@ -1615,7 +1615,7 @@ sara.live(sharpen_car, PARAMS_CAR, source="car_motion", target="Car deblurred")
 ''')
 
 md(r"""
-Správná `length` a `angle` je ostré auto, jiná dá duchy a pruhy. Přečtete značku "PGA 321". Posuvník `noise` zkuste od nuly nahoru: fotka má víc šumu než zaokrouhlení v osmi bitech, a proto potřebuje větší $K$ než rozmazané auto výše.
+Správná `length` a `angle` je ostré auto, jiná dá duchy a pruhy. Přečtete značku "PGA 321". Slider `noise` zkuste od nuly nahoru: fotka má víc šumu než zaokrouhlení v osmi bitech, a proto potřebuje větší $K$ než rozmazané auto výše.
 
 <details><summary>❓ Otázka: proč má zrnitá fotka větší K?</summary>
 
@@ -1632,7 +1632,7 @@ Nejlepší je prostřední, $K = 10^{-3}$. S $10^{-5}$ filtr zesílí šum na fr
 
 <details><summary>ℹ️ Je to skutečná fotka?</summary>
 
-Fotka `car.png` je skutečná, rozmazání je ale spočítané. Skript v `build/lesson_04_diagrams.py` rozmaže `car.png` po úsečce se známým jádrem a přidá šum snímače a zaokrouhlení do osmi bitů. Díky tomu znáte správnou `length` a `angle` a víte, co čekat. Chcete-li vlastní, vyfoťte něco s pohybem ruky, uložte do `imgs/4/` a změňte cestu v buňce. Rozmazání neznáte a musíte ho hledat posuvníky, a čím je fotka větší, tím víc výpočet trvá. Fotka z mobilu bývá komprimovaná JPEG a ten přidá artefakty, které Wiener nezvládne.
+Fotka `car.png` je skutečná, rozmazání je ale spočítané. Skript v `build/lesson_04_diagrams.py` rozmaže `car.png` po úsečce se známým jádrem a přidá šum snímače a zaokrouhlení do osmi bitů. Díky tomu znáte správnou `length` a `angle` a víte, co čekat. Chcete-li vlastní, vyfoťte něco s pohybem ruky, uložte do `imgs/4/` a změňte cestu v buňce. Rozmazání neznáte a musíte ho hledat slidery, a čím je fotka větší, tím víc výpočet trvá. Fotka z mobilu bývá komprimovaná JPEG a ten přidá artefakty, které Wiener nezvládne.
 </details>
 """)
 
@@ -1647,7 +1647,7 @@ Tuto sekci udělejte doma. Filtr do Krity je celý v NumPy a je hotový. Má čt
 - `Low pass`: Gaussovo rozmazání `sigma`.
 - `High pass`: obrázek minus rozmazaný obrázek plus 0.5, tedy jen detaily kolem šedé. Odečítá se v hodnotách sRGB, tak jak je vrstva ukládá, rozmazaný obrázek už zakódovaný do sRGB.
 
-Posuvník `noise` je odmocnina z $K$, poměr velikosti šumu k velikosti signálu. Posuvník v něm je rovnoměrnější: $K$ od $0.000001$ do $0.01$ je `noise` od 0.001 do 0.1.
+Slider `noise` je odmocnina z $K$, poměr velikosti šumu k velikosti signálu. Slider v něm je rovnoměrnější: $K$ od $0.000001$ do $0.01$ je `noise` od 0.001 do 0.1.
 
 První buňka jsou pomocné funkce, ty znáte z úkolů výše. Druhá je `PARAMS`, `UNITS` a `apply`.
 """)
@@ -1679,7 +1679,7 @@ Kernel transformaci spočítat umí, jako v nepovinné sekci 7, ale pomalu, a Kr
 
 ### 🎯 Úkol 4: filtr v Kritě
 
-Doma zkopírujte obě buňky výše do `krita/pga_filter/effect.py`: nahraďte vším, co je pod `import numpy as np`, a nastavte `TITLE = "Frequency filter"`. Pak ho vyzkoušejte na vlastní fotce: rozmažte ji v Kritě Gaussovým rozmazáním a režimem `Deblur` zkuste zaostřit. Krita měří rozmazání poloměrem, ne směrodatnou odchylkou, takže `sigma` hledejte posuvníkem.
+Doma zkopírujte obě buňky výše do `krita/pga_filter/effect.py`: nahraďte vším, co je pod `import numpy as np`, a nastavte `TITLE = "Frequency filter"`. Pak ho vyzkoušejte na vlastní fotce: rozmažte ji v Kritě Gaussovým rozmazáním a režimem `Deblur` zkuste zaostřit. Krita měří rozmazání poloměrem, ne směrodatnou odchylkou, takže `sigma` hledejte sliderem.
 
 <details><summary>ℹ️ Vybraná oblast má barvy z protějšího okraje?</summary>
 
@@ -1709,7 +1709,7 @@ Obrázek je vzorkovaný: z plynulého světla zná jen hodnotu v každém pixelu
 Vzorkování je násobení plynulého obrazu hřebenem bodů s roztečí $T$, jedním pixelem. Hřeben dá ve spektru zase hřeben, a násobení je ve spektru konvoluce. Konvoluce s hřebenem nakopíruje spektrum na každý jeho bod, takže se spektrum periodicky opakuje s roztečí vzorkovací frekvence. Dvojka z Nyquistovy věty je právě ta polovina rozteče kopií: jakmile signál sahá dál, kopie se překryjí.
 </details>
 
-Obrázek níže nahoře vzorkuje vlnu šestnácti vzorky. Posuvníkem `frekvence` přejděte přes 8 a sledujte, jakou vlnu vzorky ukazují. Dole je fotka focená přes síťku proti hmyzu v okně a dva způsoby, jak ji zmenšit $k$-krát. Síťka je do fotky dokreslená: tmavé dráty každých 4.2 pixelu, pootočené o 4°. Vlevo je výřez původní fotky pixel na pixel, aby byla síťka vidět.
+Obrázek níže nahoře vzorkuje vlnu šestnácti vzorky. Sliderem `frekvence` přejděte přes 8 a sledujte, jakou vlnu vzorky ukazují. Dole je fotka focená přes síťku proti hmyzu v okně a dva způsoby, jak ji zmenšit $k$-krát. Síťka je do fotky dokreslená: tmavé dráty každých 4.2 pixelu, pootočené o 4°. Vlevo je výřez původní fotky pixel na pixel, aby byla síťka vidět.
 """)
 
 code(SAMPLING, hidden=True)

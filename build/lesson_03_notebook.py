@@ -874,7 +874,7 @@ md(r"""
 |---|---|---|
 | `halo=32` na prvním řádku buňky | kernel smí číst až 32 pixelů za okrajem plátna | 1 |
 | `uniform float own[4]` | matice 2 × 2 jako mřížka políček pod buňkou, čtená po řádcích | 2 |
-| `hint_range(1, 9, 2)` | posuvník od 1 do 9 po krocích 2 | 2 |
+| `hint_range(1, 9, 2)` | slider od 1 do 9 po krocích 2 | 2 |
 | `kernel`, `image`, `params:`, `dst[pixel] = v` | celý kernel místo funkce `pixel`, s obrázky a parametry | nepovinné |
 | `shared`, `barrier()`, `local_id`, `group_id` | sdílená paměť skupiny vláken (*workgroup*), čekání na celou skupinu a čísla vlákna a skupiny | nepovinné |
 
@@ -937,7 +937,7 @@ Z něj vycházejí jádra derivací. Když od rozvoje $f(x + 1)$ odečtete rozvo
 md(r"""
 ## Cíl lekce
 
-Cíl je jeden hotový kernel, rychlejší než kód z lekce, aby se posuvníky hýbaly plynule. `effect` vybírá efekt. `blur_size` říká, jak daleko rozmazání sahá, u `Blur` i `Denoise`. `tolerance` u `Denoise` říká, jak moc se smí barva souseda lišit, aby se ještě přimíchal. `noisy_photo` přidá do fotky zrno, na kterém je vidět, co `Denoise` umí.
+Cíl je jeden hotový kernel, rychlejší než kód z lekce, aby se slidery hýbaly plynule. `effect` vybírá efekt. `blur_size` říká, jak daleko rozmazání sahá, u `Blur` i `Denoise`. `tolerance` u `Denoise` říká, jak moc se smí barva souseda lišit, aby se ještě přimíchal. `noisy_photo` přidá do fotky zrno, na kterém je vidět, co `Denoise` umí.
 """)
 
 code(GOAL, hidden=True)
@@ -1376,7 +1376,7 @@ Menší krok než jeden pixel nemáme, dosadíme proto $h = 1$. Vyjde **dopředn
 
 $$f'(x) \approx \frac{\big(f(x + 1) - f(x)\big) + \big(f(x) - f(x - 1)\big)}{2} = \frac{f(x + 1) - f(x - 1)}{2}$$
 
-Polovinu vynecháme, sílu hrany stejně nastaví posuvník. Zbude jádro $(-1\;\,0\;\,1)$: pravý soused minus levý.
+Polovinu vynecháme, sílu hrany stejně nastaví slider. Zbude jádro $(-1\;\,0\;\,1)$: pravý soused minus levý.
 
 <details><summary>📖 Proč je centrální diference přesnější</summary>
 

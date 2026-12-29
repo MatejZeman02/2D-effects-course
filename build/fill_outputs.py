@@ -36,7 +36,7 @@ BOXES = {"VBoxModel", "HBoxModel", "BoxModel", "GridBoxModel"}
 LARGE = 200_000        # bytes of PNG past which a JPEG is tried, for photos
 TALLEST = 400          # pixels, the height a picture under its controls is shown at most, as in lib/sara_notebook.py
 # Put above each widget saved as a still, where its controls were, so nobody looks for them.
-STILL_NOTE = '<i style="opacity: 0.7">Uložený náhled. Posuvníky a nabídky se objeví, až buňku spustíte.</i>'
+STILL_NOTE = '<i style="opacity: 0.7">Uložený náhled. Slidery a nabídky se objeví, až buňku spustíte.</i>'
 
 
 def picture(png):

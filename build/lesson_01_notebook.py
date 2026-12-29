@@ -647,7 +647,7 @@ code(GLOW)
 md(r"""
 - **Pozdě.** Zaškrtněte `too_late`. Světlo se pak nejdřív zaokrouhlí bez šumu, jako když je uložené v 8bitové textuře nebo už vykreslené na obrazovce, a dithering přijde až potom. Pruhy zůstanou, protože šum kolem už zaokrouhlené hodnoty se na ni zase zaokrouhlí. Tak dopadne dithering přidaný až na hotový obrázek jako efekt po vykreslení (*post-processing*). Dithering patří do chvíle, kdy se zaokrouhluje, tedy do shaderu, který světlo kreslí.
 - **Zvětšení a zmenšení.** Posuňte `zoom`, kernel pak ukáže hotový obrázek zvětšený nebo zmenšený, jako texturu ve hře nebo fotku na sociální síti. Zvětšený vzor je vidět stejně jako pruhy. Při zmenšení na čtvrtinu s Bayerem připadne každému ukázanému pixelu stejný práh matice a pruhy se vrátí. Dithering proto patří až na konec, v rozlišení, ve kterém se obrázek ukáže. I tahle lekce má proto plátno jen 512 × 288 pixelů, stejně velké jako obrázek pod buňkou, který tak ukáže každý pixel. Pokazí ho i komprese JPEG nebo videa.
-- **V čase.** Nastavte `zoom` na 16, aby byly vidět jednotlivé pixely, a táhněte posuvníkem `frame`, který snímek se ukáže. Prahy se každým snímkem posunou a šum bliká. Pak zaškrtněte `taa`: kernel zprůměruje 16 snímků po sobě, jako to ve hrách dělá temporal antialiasing (TAA). Obraz se při tažení `frame` přestane hýbat a ze šumu se stanou mezistupně, které výstup nemá. Právě pro TAA vznikl IGN. Bez TAA je lepší šum, který se mezi snímky nemění.
+- **V čase.** Nastavte `zoom` na 16, aby byly vidět jednotlivé pixely, a táhněte sliderem `frame`, který snímek se ukáže. Prahy se každým snímkem posunou a šum bliká. Pak zaškrtněte `taa`: kernel zprůměruje 16 snímků po sobě, jako to ve hrách dělá temporal antialiasing (TAA). Obraz se při tažení `frame` přestane hýbat a ze šumu se stanou mezistupně, které výstup nemá. Právě pro TAA vznikl IGN. Bez TAA je lepší šum, který se mezi snímky nemění.
 """)
 
 # --- 4. NumPy and Krita, at home --------------------------------------------------
@@ -694,7 +694,7 @@ sara.live(apply, PARAMS, source="balls", target="Goal NumPy")
 md(r"""
 ### 🎯 Úkol 4: gradientní mapa v Kritě
 
-Vložte efekt do `pga_filter/effect.py` a vyzkoušejte ho na vlastní fotce. Okno filtru ukáže tři výběry barvy, dva posuvníky a rozbalovací seznam.
+Vložte efekt do `pga_filter/effect.py` a vyzkoušejte ho na vlastní fotce. Okno filtru ukáže tři výběry barvy, dva slidery a rozbalovací seznam.
 
 <details><summary>💡 Nápověda</summary>
 

@@ -40,7 +40,7 @@ fig, ax = plt.subplots(figsize=(11, 1.8))
 ax.set_xlim(0, 11)
 ax.set_ylim(0, 1.75)
 ax.axis("off")
-box(ax, 0.1, 0.1, 3.1, 1.55, "1. Kernel v gmacs", ["Sára + Jupyter", "jeden pixel, jedno vlákno", "posuvníky v reálném čase"], BLUE, LIGHT["blue"])
+box(ax, 0.1, 0.1, 3.1, 1.55, "1. Kernel v gmacs", ["Sára + Jupyter", "jeden pixel, jedno vlákno", "slidery v reálném čase"], BLUE, LIGHT["blue"])
 box(ax, 3.95, 0.1, 3.1, 1.55, "2. Funkce v NumPy", ["Jupyter", "stejná matematika", "na celém poli najednou"], ORANGE, LIGHT["orange"])
 box(ax, 7.8, 0.1, 3.1, 1.55, "3. Plugin v Kritě", ["Krita 6", "funkce beze změny", "základ semestrální práce"], PURPLE, LIGHT["purple"])
 arrow(ax, 3.25, 0.88, 3.9, 0.88)
@@ -178,7 +178,7 @@ for (s, fill, edge), x in zip(row2, xs2):
 arrow(ax, 9.45, 2.5, 9.45, 1.55)
 arrow(ax, 8.3, 0.97, 7.85, 0.97)
 arrow(ax, 5.55, 0.97, 5.1, 0.97)
-ax.text(0.2, 1.0, "posuvník pošle jen\nnové hodnoty, kernel\nse znovu nepřekládá", fontsize=10.5, color=GREY, style="italic", va="center")
+ax.text(0.2, 1.0, "slider pošle jen\nnové hodnoty, kernel\nse znovu nepřekládá", fontsize=10.5, color=GREY, style="italic", va="center")
 save(fig, "cell_journey.png")
 
 

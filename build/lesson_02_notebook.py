@@ -775,7 +775,7 @@ Podobné sítě vznikají v přírodě všude, kde něco roste nebo se smršťuj
 
 <details><summary>❓ Otázka: proč si buňky při změně scale nechávají barvu?</summary>
 
-Přepněte na `Cell` a táhněte posuvníkem `scale`. Buňky rostou od levého horního rohu, ale každá si nechává svou barvu. Proč?
+Přepněte na `Cell` a táhněte sliderem `scale`. Buňky rostou od levého horního rohu, ale každá si nechává svou barvu. Proč?
 
 <details><summary>🔑 Odpověď</summary>
 

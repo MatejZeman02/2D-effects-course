@@ -51,7 +51,7 @@ Stejný postup má každá lekce:
 
 @img(course_loop.png, 860, Kernel v gmacs, funkce v NumPy, plugin v Kritě)
 
-Semestrální práce je plugin do Krity. Efekt se ladí v notebooku, kde se kernel po pohybu posuvníkem hned přepočítá. Hotový efekt se přepíše do NumPy a vloží do pluginu.
+Semestrální práce je plugin do Krity. Efekt se ladí v notebooku, kde se kernel po pohybu sliderem hned přepočítá. Hotový efekt se přepíše do NumPy a vloží do pluginu.
 """)
 
 md(r"""
@@ -90,14 +90,14 @@ Přehled toho, co lekce používá, s odkazem na sekci, kde se funkce objeví po
 | `layer.read()`, `layer.show()` | pixely vrstvy jako pole, zmenšený náhled vrstvy | 1 |
 | `doc.new_layer("jméno", pole)` | nová vrstva z pole | 2 |
 | `sara.bench("vrstva")` | změří čas kernelu, který vrstvu naposledy zapsal | 4 |
-| `sara.live(apply, PARAMS, target="...")` | posuvníky pro NumPy funkci, výsledek zapisuje do vrstvy `target` | 7 |
+| `sara.live(apply, PARAMS, target="...")` | slidery pro NumPy funkci, výsledek zapisuje do vrstvy `target` | 7 |
 | `sara.check("vrstva", pole)` | porovná vrstvu s polem a vypíše největší rozdíl | 7 |
 
 **Kernel v buňce `%%gmacs`**
 
 | Zápis | Co dělá | Sekce |
 |---|---|---|
-| `uniform float x: hint_range(0, 1) = 1.0` | parametr kernelu s posuvníkem | 4 |
+| `uniform float x: hint_range(0, 1) = 1.0` | parametr kernelu se sliderem | 4 |
 | `src[at]` | barva zdrojové vrstvy v pixelu `at` | 4 |
 | `vec3`, `vec4`, `c.rgb`, `c.a` | vektory a jejich složky, jako v GLSL | 4 |
 | `mix(a, b, t)` | lineární přechod z `a` do `b` podle `t` od 0 do 1 | 4 |
@@ -201,7 +201,7 @@ Buňka nic nevypíše, v Sáře se jen otevře nový prázdný dokument. Verzi S
 > Chyba `No module named 'sara'` znamená, že vedle notebooku chybí složka `lib`. Jiná chyba při připojení obvykle znamená, že Sára neběží se zapnutým spojením.
 
 > **ℹ️ Poznámka**
-> Sára mluví najednou jen s jedním kernelem notebooku, a otevřené notebooky se proto střídají: kernel, který dvě sekundy nic neposlal, Sáru pustí dalšímu. Chyba `Sara is busy with another client` znamená, že ji jiný notebook právě používá, třeba v něm běží buňka nebo táhnete jeho posuvník. Počkejte, až skončí, a buňku spusťte znovu.
+> Sára mluví najednou jen s jedním kernelem notebooku, a otevřené notebooky se proto střídají: kernel, který dvě sekundy nic neposlal, Sáru pustí dalšímu. Chyba `Sara is busy with another client` znamená, že ji jiný notebook právě používá, třeba v něm běží buňka nebo táhnete jeho slider. Počkejte, až skončí, a buňku spusťte znovu.
 
 > **❓ Otázka**
 > Na jaké grafické kartě Sára počítá? Je to samostatná karta, nebo grafika v procesoru? Notebooky se dvěma kartami někdy použijí tu slabší.
@@ -370,7 +370,7 @@ print(f"estimate for the whole {w} x {h} canvas: {whole:.1f} s")
 """)
 
 md(r"""
-Plynulý posuvník potřebuje aspoň 30 snímků za sekundu, tedy nejvýš **33 ms** na celý obrázek. Stejná inverze v NumPy, na celém plátně:
+Plynulý slider potřebuje aspoň 30 snímků za sekundu, tedy nejvýš **33 ms** na celý obrázek. Stejná inverze v NumPy, na celém plátně:
 """)
 
 code("""
@@ -461,11 +461,11 @@ def pixel(ivec2 at) -> vec4:
 """)
 
 md(r"""
-Pod buňkou se objeví posuvník `amount` a náhled nové vrstvy. Posuvník mění obrázek v notebooku i v Sáře.
+Pod buňkou se objeví slider `amount` a náhled nové vrstvy. Slider mění obrázek v notebooku i v Sáře.
 
 | Řádek | Význam |
 |---|---|
-| `uniform float amount: hint_range(0, 1) = 1.0` | parametr kernelu s výchozí hodnotou 1.0. `hint_range(0, 1)` z něj udělá posuvník od 0 do 1, stejně jako v shaderech Godotu |
+| `uniform float amount: hint_range(0, 1) = 1.0` | parametr kernelu s výchozí hodnotou 1.0. `hint_range(0, 1)` z něj udělá slider od 0 do 1, stejně jako v shaderech Godotu |
 | `def pixel(ivec2 at) -> vec4:` | funkce, kterou GPU zavolá **pro každý pixel zvlášť**. `at` je pozice pixelu `(x, y)`, výsledek je jeho nová barva RGBA |
 | `vec4 c = src[at]` | přečte pixel na pozici `at` ze zdrojové vrstvy (`color_chart`) |
 | `c.rgb`, `c.a` | barevné kanály a alfa, stejný swizzle jako v GLSL |
@@ -478,7 +478,7 @@ $$\operatorname{mix}(a, b, t) = (1 - t)\,a + t\,b$$
 @img(mix_graph.png, 480, Nová hodnota kanálu podle původní pro tři hodnoty amount)
 
 > **❓ Otázka**
-> Nastavte posuvník přesně na 0.5. Co se stane s obrázkem a proč?
+> Nastavte slider přesně na 0.5. Co se stane s obrázkem a proč?
 
 <details><summary>🔑 Odpověď</summary>
 
@@ -487,7 +487,7 @@ $\operatorname{mix}(c, 1 - c, 0.5) = 0.5\,c + 0.5\,(1 - c) = 0.5$. Výsledek na 
 
 ### Jak dlouho kernel běží
 
-Pod posuvníkem buňka ukazuje dva časy, například `GPU 0.21 ms, round trip 38 ms`:
+Pod sliderem buňka ukazuje dva časy, například `GPU 0.21 ms, round trip 38 ms`:
 
 | Čas | Co zahrnuje |
 |---|---|
@@ -518,7 +518,7 @@ Nejjednodušší je průměr kanálů:
 
 $$y = \frac{R + G + B}{3}$$
 
-Buňka funguje, jen zatím vrací černou. Doplňte řádek s `TODO`. Posuvník `amount` přechází od barevného obrázku (0) k šedému (1).
+Buňka funguje, jen zatím vrací černou. Doplňte řádek s `TODO`. Slider `amount` přechází od barevného obrázku (0) k šedému (1).
 
 <details><summary>💡 Nápověda</summary>
 
@@ -753,13 +753,13 @@ md(r"""
 
 @img(cell_journey.png, 900, Buňka, obalení, gmacs na GLSL, SPIR-V, GPU, nová vrstva, náhled)
 
-Překlad proběhne jen při spuštění buňky. Pohyb posuvníkem pošle Sáře jen nové hodnoty parametrů a kernel se spustí znovu bez překladu.
+Překlad proběhne jen při spuštění buňky. Pohyb sliderem pošle Sáře jen nové hodnoty parametrů a kernel se spustí znovu bez překladu.
 
 ### Krátký tvar a celý kernel
 
 Krátký tvar s funkcí `pixel` stačí, když jedna vrstva vstupuje, jedna vystupuje a barva pixelu závisí na něm a na jeho sousedech. `src[p]` mimo vrstvu vrací průhlednou černou, okraje proto hlídat nemusíte. V buňce můžete psát pomocné funkce, cykly, podmínky a struktury a načítat knihovny přes `import`.
 
-Do buňky jde napsat i celý kernel, jako ten v rozbalovacím bloku výše. Umí vše, co compute shader v GLSL 450, třeba sdílenou paměť skupiny (*shared memory*), `barrier()` a atomické operace. Parametry (`uniform`) se předávají jako push constants, dohromady nejvýš 128 bajtů, což stačí na desítky posuvníků.
+Do buňky jde napsat i celý kernel, jako ten v rozbalovacím bloku výše. Umí vše, co compute shader v GLSL 450, třeba sdílenou paměť skupiny (*shared memory*), `barrier()` a atomické operace. Parametry (`uniform`) se předávají jako push constants, dohromady nejvýš 128 bajtů, což stačí na desítky sliderů.
 
 V celém kernelu se obrázek čte i zapisuje hranatými závorkami: `src[p]` čte pixel `p`, `dst[p] = v` do něj zapíše. Vygenerovaný kernel výše je napsaný ještě s `image_load(img, p)` a `image_store(img, p, v)`, ty fungují dál a znamenají totéž.
 """)
@@ -801,7 +801,7 @@ def apply(img, amount):
 """)
 
 md(r"""
-Místo barvy jednoho pixelu `c.rgb` je tu pole barev všech pixelů `rgb`, zbytek je stejný. `sara.live` vytvoří z `PARAMS` posuvníky, při každém pohybu zavolá `apply` na vrstvu přečtenou na začátku a výsledek zapíše do vrstvy `target`:
+Místo barvy jednoho pixelu `c.rgb` je tu pole barev všech pixelů `rgb`, zbytek je stejný. `sara.live` vytvoří z `PARAMS` slidery, při každém pohybu zavolá `apply` na vrstvu přečtenou na začátku a výsledek zapíše do vrstvy `target`:
 """)
 
 code("""
@@ -809,14 +809,14 @@ sara.live(apply, PARAMS, target="Invert NumPy")
 """)
 
 md(r"""
-Posuvník reaguje pomaleji než u kernelu, protože se celý obrázek pokaždé spočítá na procesoru a přenese do Sáry.
+Slider reaguje pomaleji než u kernelu, protože se celý obrázek pokaždé spočítá na procesoru a přenese do Sáry.
 
 ### ✅ Kontrola
 
 `sara.check` porovná vrstvu spočítanou na GPU s polem z NumPy a vypíše největší rozdíl.
 
 > **⚠️ Pozor**
-> Posuvník kernelu „Invert“ v sekci 4 nejdřív vraťte na 1. `sara.check` porovnává s tím, co je ve vrstvě právě teď.
+> Slider kernelu „Invert“ v sekci 4 nejdřív vraťte na 1. `sara.check` porovnává s tím, co je ve vrstvě právě teď.
 """)
 
 code("""
@@ -865,7 +865,7 @@ sara.live(apply_grey_mean, PARAMS_GREY, target="Grey mean NumPy")
 md(r"""
 ### ✅ Kontrola
 
-Kontrola porovná se správným výsledkem obě vaše verze, kernel „Grey mean“ z úkolu 2 i NumPy z úkolu 4. Posuvníky obou nastavte na 1. Správný výsledek spočítá skrytá buňka, aby neprozradila řešení:
+Kontrola porovná se správným výsledkem obě vaše verze, kernel „Grey mean“ z úkolu 2 i NumPy z úkolu 4. Slidery obou nastavte na 1. Správný výsledek spočítá skrytá buňka, aby neprozradila řešení:
 """)
 
 code("""
@@ -963,7 +963,7 @@ sara.live(apply_grey_oklab, PARAMS_GREY, target="Grey OKLab NumPy")
 md(r"""
 ### ✅ Kontrola
 
-Stejná kontrola pro OKLab, kernel z úkolu 3 i NumPy z úkolu 5, posuvníky obou na 1:
+Stejná kontrola pro OKLab, kernel z úkolu 3 i NumPy z úkolu 5, slidery obou na 1:
 """)
 
 code("""
@@ -1071,7 +1071,7 @@ def apply(img, amount):
 ### Spuštění
 
 1. Otevřete v Kritě obrázek, třeba fotku, a vyberte vrstvu.
-2. **Tools → Scripts → Invert…** (podle `TITLE`) otevře okno s posuvníky z `PARAMS` a s náhledem.
+2. **Tools → Scripts → Invert…** (podle `TITLE`) otevře okno se slidery z `PARAMS` a s náhledem.
 3. Klikněte na **Apply**. Je-li v obrázku výběr, filtr se použije jen na něj. Výsledek nahradí vrstvu její kopií, původní vrstvu vrátí dvakrát `Ctrl + Z`.
 
 Šablona za vás řeší, v čem se Krita od notebooku liší: vrstvy v 8, 16 i 32 bitech a jiné pořadí kanálů (8bitové barvy Krita ukládá jako BGRA). `apply` proto vždy dostane pole RGBA s hodnotami 0 až 1 jako v notebooku, u běžného obrázku kódované v sRGB.
@@ -1133,7 +1133,7 @@ md(r"""
 
 Dosud kernel jen přepočítával barvu, kterou přečetl ze zdrojové vrstvy. Funkce `pixel` ale dostává i pozici `at` a barvu z ní může vyrobit sama, bez čtení `src`. Ukázky v této sekci zdrojovou vrstvu nečtou vůbec, `"color_chart"` v hlavičce buňky jen určí velikost výsledku. Tu kernel zjistí voláním `image_size(sa_target)`, kde `sa_target` je výsledná vrstva.
 
-Spusťte je a vyzkoušejte posuvníky.
+Spusťte je a vyzkoušejte slidery.
 
 ### Bílý šum z hashe
 
@@ -1181,7 +1181,7 @@ def pixel(ivec2 at) -> vec4:
 md(r"""
 ### Plazma
 
-Součet několika sinusovek s různými směry a frekvencemi dá plynulé vlny. Kosinus posunutý pro každý kanál jinak, `vec3(0.0, 2.1, 4.2)`, pak z jednoho čísla udělá barevnou paletu. Posuvník `shift` vlny posouvá, zkuste s ním pomalu táhnout.
+Součet několika sinusovek s různými směry a frekvencemi dá plynulé vlny. Kosinus posunutý pro každý kanál jinak, `vec3(0.0, 2.1, 4.2)`, pak z jednoho čísla udělá barevnou paletu. Slider `shift` vlny posouvá, zkuste s ním pomalu táhnout.
 """)
 
 code("""
@@ -1201,7 +1201,7 @@ md(r"""
 
 Každý pixel je komplexní číslo $c$, reálná část vodorovně, imaginární svisle. Kernel opakuje $z \leftarrow z^2 + c$ od $z = 0$ a počítá, po kolika krocích $|z|$ přesáhne 2. Body, kde se to do `iterations` kroků nestane, patří do množiny a jsou černé, ostatní obarví počet kroků. Cyklus `for i in range(n):` a `break` se píšou jako v Pythonu.
 
-Posuvník `zoom` přibližuje k bodu na okraji množiny, každý dílek dvakrát. S větším přiblížením zvyšte i `iterations`, jinak se okraj rozmaže do černé.
+Slider `zoom` přibližuje k bodu na okraji množiny, každý dílek dvakrát. S větším přiblížením zvyšte i `iterations`, jinak se okraj rozmaže do černé.
 """)
 
 code("""
@@ -1229,9 +1229,9 @@ def pixel(ivec2 at) -> vec4:
 md(r"""
 ### 🎯 Úkol 7: kruhové vlny
 
-Doplňte kernel tak, aby nakreslil soustředné vlny kolem středu obrázku, jako když hodíte kámen do vody. Vzdálenost pixelu od středu už kernel počítá do `r`. Doplňte jas `v` od 0 do 1, který se se vzdáleností vlní s délkou vlny `wavelength`. Posuvník `phase` vlny posouvá.
+Doplňte kernel tak, aby nakreslil soustředné vlny kolem středu obrázku, jako když hodíte kámen do vody. Vzdálenost pixelu od středu už kernel počítá do `r`. Doplňte jas `v` od 0 do 1, který se se vzdáleností vlní s délkou vlny `wavelength`. Slider `phase` vlny posouvá.
 
-Máte-li hotovo, nakreslete místo vln cokoli vlastního: spirálu, terč s barevnými kruhy, vlny přes šachovnici nebo šum, který se s posuvníkem mění.
+Máte-li hotovo, nakreslete místo vln cokoli vlastního: spirálu, terč s barevnými kruhy, vlny přes šachovnici nebo šum, který se se sliderem mění.
 
 <details><summary>💡 Nápověda</summary>
 
@@ -1268,7 +1268,7 @@ md(r"""
 - Obrázek je pole tvaru **(výška, šířka, 4)**. V NumPy se indexuje `pixels[y, x]`, v kernelu `(x, y)`.
 - Příkazy jdou mezi notebookem a Sárou přes místní spojení, pixely přes dočasný soubor `.npy`.
 - Cyklus přes pixely v Pythonu je pomalý. NumPy počítá s celým polem najednou, GPU dává každému pixelu vlastní vlákno.
-- Kernel v buňce `%%gmacs` je funkce `pixel(ivec2 at) -> vec4`. `src[at]` čte zdrojovou vrstvu, `uniform` s `hint_range` je posuvník. Jeho výkon popisuje čas GPU z `sara.bench`.
+- Kernel v buňce `%%gmacs` je funkce `pixel(ivec2 at) -> vec4`. `src[at]` čte zdrojovou vrstvu, `uniform` s `hint_range` je slider. Jeho výkon popisuje čas GPU z `sara.bench`.
 - **gmacs je dialekt GLSL** s odsazením místo závorek. Zbytek kernelu kolem vaší funkce doplní Sára.
 - Kernel nemusí zdrojovou vrstvu číst. Z pozice `at` sám vyrobí šum, vzor i fraktál.
 - Průměr kanálů není dobrá šedá. Hodnoty v sRGB je potřeba dekódovat a světlost $L$ z OKLabu odpovídá tomu, jak světlost vnímá oko.
@@ -1284,7 +1284,7 @@ md(r"""
 ### Bonusové úkoly
 
 1. **Pruhy.** Funkce `pixel` dostává pozici `at`, efekt tedy může záviset na tom, kde pixel leží. Upravte buňku níže tak, aby invertovala jen každý druhý svislý pruh. Pak zkuste pruhy úhlopříčně, stačí místo `at.x` použít jiný výraz z `at.x` a `at.y`.
-2. **Práh.** Kernel, který obrázek převede jen na černou a bílou podle světlosti $L$ z OKLabu a posuvníku `level`. Hodí se funkce `step(edge, x)` z GLSL, která vrací 0 pro `x < edge`, jinak 1.
+2. **Práh.** Kernel, který obrázek převede jen na černou a bílou podle světlosti $L$ z OKLabu a slideru `level`. Hodí se funkce `step(edge, x)` z GLSL, která vrací 0 pro `x < edge`, jinak 1.
 3. **Prohození kanálů.** Co udělá `vec4(c.brg, c.a)`? A `c.gbr`? Odhadněte výsledek a teprve pak ho spusťte.
 
 <details><summary>💡 Nápověda k pruhům</summary>
@@ -1335,7 +1335,7 @@ Funkce, které notebook používá, jsou v souborech `sara.py`, `sara_notebook.p
 |---|---|
 | `sara.init()` | připojí se k Sáře, zaregistruje `%%gmacs` a vrátí `doc, layer, pixels` |
 | `sara.connect()` | jen se připojí a vrátí `doc` |
-| `sara.live(apply, PARAMS, target="...")` | posuvníky pro NumPy funkci, výsledek zapisuje do vrstvy `target` |
+| `sara.live(apply, PARAMS, target="...")` | slidery pro NumPy funkci, výsledek zapisuje do vrstvy `target` |
 | `sara.check("vrstva", pole)` | vypíše největší rozdíl mezi vrstvou a polem |
 | `sara.bench("vrstva", runs=20)` | medián času kernelu, který vrstvu naposledy zapsal: `.gpu_ms` a `.round_trip_ms` |
 
@@ -1371,7 +1371,7 @@ Funkce, které notebook používá, jsou v souborech `sara.py`, `sara_notebook.p
 | Zápis | Co dělá |
 |---|---|
 | `%%gmacs "Zdroj" -> "Cíl"` | spustí kernel nad vrstvou „Zdroj“ a zapíše výsledek do vrstvy „Cíl“, kterou vytvoří, pokud neexistuje |
-| `uniform float x: hint_range(0, 1) = 0.5` | parametr kernelu s posuvníkem od 0 do 1. Třetí číslo nastaví krok: `hint_range(0, 1, 0.1)` |
+| `uniform float x: hint_range(0, 1) = 0.5` | parametr kernelu se sliderem od 0 do 1. Třetí číslo nastaví krok: `hint_range(0, 1, 0.1)` |
 | `def pixel(ivec2 at) -> vec4:` | funkce pro jeden pixel |
 | `src[at]` | barva zdrojové vrstvy na pozici `at`, mimo vrstvu průhledná černá |
 | `import oklab_color_space` | načte knihovnu Sáry |
